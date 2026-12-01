@@ -1,3 +1,4 @@
+import { exporterPaths, type ExporterForm } from "@/lib/exporter-fields";
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -74,10 +75,22 @@ function parsePayload(value: unknown): ResolveNfeContextPayload | null {
     };
   }
 
+  let exporters: Record<string, Partial<ExporterForm>> | undefined;
+  if (source.exporters !== undefined) {
+    if (!isObject(source.exporters)) return null;
+    exporters = {};
+    for (const [key, patch] of Object.entries(source.exporters)) {
+      if (!/^(code:|name:|foreign_id:|single:default$)/.test(key) || !isObject(patch)
+        || Object.entries(patch).some(([path, value]) => !exporterPaths.some(p => p === path) || typeof value !== "string")) return null;
+      exporters[key] = patch as Partial<ExporterForm>;
+    }
+  }
+
   return {
     duimp_snapshot_id: value.duimp_snapshot_id.trim(),
     refresh_external: value.refresh_external,
     overrides: {
+      ...(exporters ? { exporters } : {}),
       ...(clearanceLocation ? { clearance_location: clearanceLocation } : {}),
       ...(clearanceState ? { clearance_state: clearanceState.toUpperCase() } : {}),
       ...(clearanceDate ? { clearance_date: clearanceDate } : {}),

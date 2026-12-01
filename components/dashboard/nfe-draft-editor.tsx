@@ -13,6 +13,8 @@ import Link from "next/link";
 import { FormEvent, ReactNode, useMemo, useState } from "react";
 import useSWR from "swr";
 
+import { exporterFields, exporterPaths, exporterError, focusField, type ExporterField } from "@/lib/exporter-fields";
+import { apiFieldErrors } from "@/lib/bff/client";
 import { CountrySearch } from "@/components/dashboard/fiscal-reference-search";
 import type {
   NfeDraftDetail,
@@ -254,6 +256,68 @@ function editorState(detail: NfeDraftDetail): EditorState {
   };
 }
 
+const partyKeys = {
+  name: "supplierLegalName", foreign_id: "supplierForeignId", country_name: "supplierCountryName",
+  country_code: "supplierCountryCode", country_iso_alpha_2: "supplierCountryIso",
+  "address.street": "supplierStreet", "address.number": "supplierNumber", "address.complement": "supplierComplement",
+  "address.district": "supplierDistrict", "address.city_name": "supplierCity",
+} as const;
+
+function partyPath(path: ExporterField) {
+  if (path === "name") return "recipient.legal_name";
+  if (path.startsWith("country_")) return "recipient.address." + path;
+  return "recipient." + path;
+}
+
+function formIssues(values: EditorState): Issue[] {
+  const errors: Issue[] = [];
+  for (const path of exporterPaths) {
+    const message = exporterError(path, values[partyKeys[path]]);
+    if (message) errors.push({field: partyPath(path), message, severity: "error"});
+  }
+  function length(field: string, label: string, value: string, min: number, max: number) {
+    const count = Array.from(value.trim()).length;
+    if (count && (count < min || count > max)) errors.push({field, severity: "error",
+      message: `${label}: ${count} caracteres. Informe de ${min} a ${max}.`});
+  }
+  length("issuer.state_registration", "Inscrição estadual", values.issuerStateRegistration, 2, 20);
+  length("document.operation_nature", "Natureza da operação", values.operationNature, 1, 60);
+  length("transport.carrier", "Transportadora", values.carrierName, 1, 60);
+  for (const [i, item] of values.items.entries()) {
+    const prefix = `items[${i + 1}].`;
+    length(prefix + "product_code", "Código do item", item.productCode, 1, 60);
+    length(prefix + "description", "Descrição", item.description, 1, 120);
+    length(prefix + "commercial_unit", "Unidade comercial", item.commercialUnit, 1, 6);
+    length(prefix + "taxable_unit", "Unidade tributável", item.taxableUnit, 1, 6);
+  }
+  return errors;
+}
+
+function ReviewedParty({ reviewed, values, setValue }: { reviewed: JsonObject; values: EditorState; setValue: SetValue }) {
+  const address = object(reviewed.address);
+  function suggestion(path: ExporterField) {
+    return text(path === "name" ? reviewed.legal_name : path === "foreign_id" ? reviewed.foreign_id : address[path.replace("address.", "")]);
+  }
+  const countryFields = exporterPaths.filter(p => p.startsWith("country_"));
+  const differences = exporterPaths.filter(path => {
+    if (path === "foreign_id" && values.foreignIdMode === "zero_placeholder") return false;
+    if (countryFields.includes(path)) return path === "country_name" && !!suggestion("country_code") &&
+      countryFields.some(p => suggestion(p) !== values[partyKeys[p]]);
+    return suggestion(path) !== values[partyKeys[path]];
+  });
+  if (!differences.length) return null;
+  return <section className="mb-5 space-y-3 rounded-xl border border-border p-4">
+    <h3 className="font-semibold">Diferenças em relação à etapa 3</h3>
+    <p className="text-sm">Escolha os dados deste exportador que deseja trazer para a nota. A alteração só será gravada ao salvar.</p>
+    {differences.map(path => <div key={path} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+      <span>{exporterFields[path][0]}: {values[partyKeys[path]] || "Vazio"} → {suggestion(path) || "Vazio"}
+        {path === "country_name" && ` (BACEN ${suggestion("country_code")})`}</span>
+      <button className="button button-secondary" type="button" onClick={() => {
+        for (const p of path === "country_name" ? countryFields : [path]) setValue(partyKeys[p], suggestion(p));
+      }}>Usar dado da etapa 3</button></div>)}
+  </section>;
+}
+
 function tabForIssue(issue: NfeValidationIssue): TabKey {
   const field = issue.field ?? "";
   if (field.startsWith("issuer") || field.startsWith("recipient")) return "parties";
@@ -285,13 +349,16 @@ export function NfeDraftEditor({ processId, draftId }: { processId: string; draf
     onSuccess: (detail) => setValues((current) => current ?? editorState(detail)),
   });
 
+  const [serverIssues, setServerIssues] = useState<Issue[]>([]);
+  const localIssues = useMemo(() => values ? formIssues(values) : [], [values]);
   const issues = useMemo(() => {
     const draft = request.data?.draft;
     return [
+      ...localIssues, ...serverIssues,
       ...(draft?.validation_errors ?? []).map((issue) => ({ ...issue, severity: "error" as const })),
       ...(draft?.validation_warnings ?? []).map((issue) => ({ ...issue, severity: "warning" as const })),
     ];
-  }, [request.data]);
+  }, [request.data, localIssues, serverIssues]);
 
   const counts = useMemo(() => Object.fromEntries(tabs.map((tab) => [tab.key, {
     errors: issues.filter((issue) => issue.severity === "error" && tabForIssue(issue) === tab.key).length,
@@ -301,6 +368,7 @@ export function NfeDraftEditor({ processId, draftId }: { processId: string; draf
   function setValue<K extends keyof EditorState>(key: K, value: EditorState[K]) {
     setValues((current) => current ? { ...current, [key]: value } : current);
     setSuccess(null);
+    setServerIssues([]);
   }
 
   function setItem(index: number, patch: Partial<ItemForm>) {
@@ -309,6 +377,7 @@ export function NfeDraftEditor({ processId, draftId }: { processId: string; draf
       items: current.items.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item),
     } : current);
     setSuccess(null);
+    setServerIssues([]);
   }
 
   async function reload() {
@@ -319,6 +388,13 @@ export function NfeDraftEditor({ processId, draftId }: { processId: string; draf
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!values || !request.data) return;
+    if (localIssues.length) {
+      const first = localIssues[0];
+      setActiveTab(tabForIssue(first));
+      setActionError(first.message ?? "Revise o campo destacado.");
+      focusField(first.field!);
+      return;
+    }
     const changedTaxes = values.items.filter((item) => taxSignature(item) !== item.originalTaxSignature);
     if (changedTaxes.length && values.taxReason.trim().length < 10) {
       setActiveTab("taxes");
@@ -490,7 +566,15 @@ export function NfeDraftEditor({ processId, draftId }: { processId: string; draf
       localStorage.setItem("click-nfe:draft-updated", JSON.stringify({ draftId, at: Date.now() }));
       setSuccess("Alterações salvas e rascunho revalidado. Ao retornar ao fluxo, os dados serão atualizados automaticamente.");
     } catch (error) {
-      setActionError(error instanceof Error && !('response' in error) ? error.message : bffErrorMessage(error));
+      const details = apiFieldErrors(error).map(({field, message}) => ({
+        field: field.replace(/^foreign_supplier\.(country_)/, "recipient.address.$1").replace(/^foreign_supplier\./, "recipient."),
+        message, severity: "error" as const,
+      }));
+      setServerIssues(details);
+      if (details.length) {
+        setActiveTab(tabForIssue(details[0])); focusField(details[0].field);
+      }
+      setActionError(details.length ? details.map(d => d.field + ": " + d.message).join(" · ") : error instanceof Error && !('response' in error) ? error.message : bffErrorMessage(error));
     } finally {
       setSaving(false);
     }
@@ -531,6 +615,8 @@ export function NfeDraftEditor({ processId, draftId }: { processId: string; draf
 
         <div className="p-5 sm:p-7">
           {activeTab === "general" ? <GeneralTab values={values} setValue={setValue} issues={issues} /> : null}
+          {request.data.reviewedRecipient && (activeTab === "parties" || activeTab === "general") &&
+            <ReviewedParty reviewed={request.data.reviewedRecipient} values={values} setValue={setValue} />}
           {activeTab === "parties" ? <PartiesTab values={values} setValue={setValue} issues={issues} issuer={issuer} registrationDate={text(duimp.registration_date)} saving={saving} /> : null}
           {activeTab === "items" ? <ItemsTab values={values} setItem={setItem} issues={issues} /> : null}
           {activeTab === "taxes" ? <TaxesTab values={values} setValue={setValue} setItem={setItem} issues={issues} /> : null}
@@ -560,8 +646,8 @@ function GeneralTab({ values, setValue, issues }: { values: EditorState; setValu
 }
 
 function PartiesTab({ values, setValue, issues, issuer, registrationDate, saving }: { values: EditorState; setValue: SetValue; issues: Issue[]; issuer: JsonObject; registrationDate: string; saving: boolean }) {
-  const countryIssue = issueStatus(issues, ["recipient.address.country_code", "recipient.address.country_name"]);
-  return <TabSection title="Emitente e fornecedor estrangeiro" description="O país deve ser selecionado no catálogo fiscal para preencher automaticamente o código BACEN."><h3 className="border-b border-border pb-2 font-semibold">Emitente</h3><dl className="mt-4 grid gap-4 rounded-2xl bg-muted/35 p-4 md:grid-cols-2"><Info label="Razão social" value={issuer.legal_name} /><Info label="CNPJ" value={issuer.cnpj} /></dl><div className="mt-5"><Field label="Inscrição estadual" paths={["issuer.state_registration"]} issues={issues}><input className="field-input" value={values.issuerStateRegistration} onChange={(event) => setValue("issuerStateRegistration", event.target.value)} /></Field></div><h3 className="mt-8 border-b border-border pb-2 font-semibold">Fornecedor estrangeiro</h3><div className="mt-5 grid gap-5 md:grid-cols-2"><Field label="Nome / razão social" paths={["recipient.legal_name"]} issues={issues} wide><input className="field-input" value={values.supplierLegalName} onChange={(event) => setValue("supplierLegalName", event.target.value)} /></Field><Field label="Identificação no exterior" paths={["recipient.foreign_id"]} issues={issues}><input className="field-input" value={values.supplierForeignId} onChange={(event) => setValue("supplierForeignId", event.target.value)} /></Field><div className={`md:col-span-2 rounded-xl ${countryIssue.severity === "error" ? "ring-2 ring-destructive/50" : countryIssue.severity === "warning" ? "ring-2 ring-amber-400/50" : ""}`}><CountrySearch value={values.supplierCountryName} selectedCode={values.supplierCountryCode} activeOn={registrationDate} disabled={saving} onQueryChange={(countryName) => { setValue("supplierCountryName", countryName); setValue("supplierCountryCode", ""); setValue("supplierCountryIso", ""); }} onSelect={(country) => { setValue("supplierCountryName", country.name); setValue("supplierCountryCode", country.bacen_code); setValue("supplierCountryIso", country.iso_alpha_2 ?? ""); }} />{countryIssue.message ? <p className={`mt-2 text-xs ${countryIssue.severity === "error" ? "text-destructive" : "text-amber-700 dark:text-amber-300"}`}>{countryIssue.message}</p> : null}</div><Field label="Logradouro" paths={["recipient.address.street"]} issues={issues} wide><input className="field-input" value={values.supplierStreet} onChange={(event) => setValue("supplierStreet", event.target.value)} /></Field><Field label="Número" paths={["recipient.address.number"]} issues={issues}><input className="field-input" value={values.supplierNumber} onChange={(event) => setValue("supplierNumber", event.target.value)} /></Field><Field label="Complemento" paths={["recipient.address.complement"]} issues={issues}><input className="field-input" value={values.supplierComplement} onChange={(event) => setValue("supplierComplement", event.target.value)} /></Field><Field label="Bairro / distrito" paths={["recipient.address.district"]} issues={issues}><input className="field-input" value={values.supplierDistrict} onChange={(event) => setValue("supplierDistrict", event.target.value)} /></Field><Field label="Cidade" paths={["recipient.address.city_name"]} issues={issues}><input className="field-input" value={values.supplierCity} onChange={(event) => setValue("supplierCity", event.target.value)} /></Field></div></TabSection>;
+  const countryIssue = issueStatus(issues, ["recipient.address.country_code", "recipient.address.country_name", "recipient.address.country_iso_alpha_2"]);
+  return <TabSection title="Emitente e fornecedor estrangeiro" description="O país deve ser selecionado no catálogo fiscal para preencher automaticamente o código BACEN."><h3 className="border-b border-border pb-2 font-semibold">Emitente</h3><dl className="mt-4 grid gap-4 rounded-2xl bg-muted/35 p-4 md:grid-cols-2"><Info label="Razão social" value={issuer.legal_name} /><Info label="CNPJ" value={issuer.cnpj} /></dl><div className="mt-5"><Field label="Inscrição estadual" paths={["issuer.state_registration"]} issues={issues}><input className="field-input" value={values.issuerStateRegistration} onChange={(event) => setValue("issuerStateRegistration", event.target.value)} /></Field></div><h3 className="mt-8 border-b border-border pb-2 font-semibold">Fornecedor estrangeiro</h3><div className="mt-5 grid gap-5 md:grid-cols-2"><Field label="Nome / razão social" paths={["recipient.legal_name"]} issues={issues} wide><input className="field-input" value={values.supplierLegalName} onChange={(event) => setValue("supplierLegalName", event.target.value)} /><small className="text-muted-foreground">{Array.from(values.supplierLegalName.trim()).length}/60</small></Field><Field label="Identificação no exterior" paths={["recipient.foreign_id"]} issues={issues}><input className="field-input" value={values.supplierForeignId} onChange={(event) => setValue("supplierForeignId", event.target.value)} /><small className="text-muted-foreground">{Array.from(values.supplierForeignId.trim()).length}/20</small></Field><div data-field="recipient.address.country_name recipient.address.country_code recipient.address.country_iso_alpha_2" className={`md:col-span-2 rounded-xl ${countryIssue.severity === "error" ? "ring-2 ring-destructive/50" : countryIssue.severity === "warning" ? "ring-2 ring-amber-400/50" : ""}`}><CountrySearch value={values.supplierCountryName} selectedCode={values.supplierCountryCode} activeOn={registrationDate} disabled={saving} onQueryChange={(countryName) => { setValue("supplierCountryName", countryName); setValue("supplierCountryCode", ""); setValue("supplierCountryIso", ""); }} onSelect={(country) => { setValue("supplierCountryName", country.name); setValue("supplierCountryCode", country.bacen_code); setValue("supplierCountryIso", country.iso_alpha_2 ?? ""); }} />{countryIssue.message ? <p className={`mt-2 text-xs ${countryIssue.severity === "error" ? "text-destructive" : "text-amber-700 dark:text-amber-300"}`}>{countryIssue.message}</p> : null}</div><Field label="Logradouro" paths={["recipient.address.street"]} issues={issues} wide><input className="field-input" value={values.supplierStreet} onChange={(event) => setValue("supplierStreet", event.target.value)} /><small className="text-muted-foreground">{Array.from(values.supplierStreet.trim()).length}/60</small></Field><Field label="Número" paths={["recipient.address.number"]} issues={issues}><input className="field-input" value={values.supplierNumber} onChange={(event) => setValue("supplierNumber", event.target.value)} /><small className="text-muted-foreground">{Array.from(values.supplierNumber.trim()).length}/60</small></Field><Field label="Complemento" paths={["recipient.address.complement"]} issues={issues}><input className="field-input" value={values.supplierComplement} onChange={(event) => setValue("supplierComplement", event.target.value)} /><small className="text-muted-foreground">{Array.from(values.supplierComplement.trim()).length}/60</small></Field><Field label="Bairro / distrito" paths={["recipient.address.district"]} issues={issues}><input className="field-input" value={values.supplierDistrict} onChange={(event) => setValue("supplierDistrict", event.target.value)} /><small className="text-muted-foreground">{Array.from(values.supplierDistrict.trim()).length}/60</small></Field><Field label="Cidade" paths={["recipient.address.city_name"]} issues={issues}><input className="field-input" value={values.supplierCity} onChange={(event) => setValue("supplierCity", event.target.value)} /><small className="text-muted-foreground">{Array.from(values.supplierCity.trim()).length}/60</small></Field></div></TabSection>;
 }
 
 function ItemsTab({ values, setItem, issues }: { values: EditorState; setItem: SetItem; issues: Issue[] }) {
@@ -596,7 +682,7 @@ function TabSection({ title, description, children }: { title: string; descripti
 
 function Field({ label, paths, issues, children, wide = false }: { label: string; paths: string[]; issues: Issue[]; children: ReactNode; wide?: boolean }) {
   const status = issueStatus(issues, paths);
-  return <label className={`${wide ? "md:col-span-2" : ""} block rounded-xl ${status.severity === "error" ? "ring-2 ring-destructive/50" : status.severity === "warning" ? "ring-2 ring-amber-400/50" : ""}`}><span className="field-label">{label}</span>{children}{status.message ? <span className={`mt-2 block px-1 text-xs ${status.severity === "error" ? "text-destructive" : "text-amber-700 dark:text-amber-300"}`}>{status.message}</span> : null}</label>;
+  return <label data-field={paths.join(" ")} className={`${wide ? "md:col-span-2" : ""} block rounded-xl ${status.severity === "error" ? "ring-2 ring-destructive/50" : status.severity === "warning" ? "ring-2 ring-amber-400/50" : ""}`}><span className="field-label">{label}</span>{children}{status.message ? <span className={`mt-2 block px-1 text-xs ${status.severity === "error" ? "text-destructive" : "text-amber-700 dark:text-amber-300"}`}>{status.message}</span> : null}</label>;
 }
 
 function MoneyField({ label, value, onChange, paths, issues }: { label: string; value: string; onChange: (value: string) => void; paths: string[]; issues: Issue[] }) {

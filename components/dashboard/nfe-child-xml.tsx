@@ -132,6 +132,7 @@ export function NfeChildXmlPanel({
             <article key={document.id} className="rounded-2xl border border-border p-5">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div>
+                  {document.draft_supplier_differs && <p className="mb-2 text-sm text-amber-700 dark:text-amber-300">Este XML usa o fornecedor do rascunho. Há diferenças com a etapa 3; confira em “Configurar nota” na etapa 6.</p>}
                   <p className="font-semibold">NF-e filha {document.ordinal} · {supplierName(document)}</p>
                   <p className="mt-1 text-sm text-muted-foreground">
                     {draft?.number ? `Série ${draft.series} · Número ${draft.number}` : "Numeração ainda não reservada"}

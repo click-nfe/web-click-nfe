@@ -12,11 +12,12 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { FormEvent, useState } from "react";
-import useSWR from "swr";
+import useSWR, { useSWRConfig } from "swr";
 
 import { Sheet } from "@/components/ui/sheet";
 import { NfeSectionHeader } from "@/components/dashboard/nfe-section-header";
-import { CountrySearch } from "@/components/dashboard/fiscal-reference-search";
+import { ExporterContextFields } from "@/components/dashboard/exporter-context-fields";
+import { exporterFields, exporterPaths, exporterError, exporterForm, focusField, type ExporterField, type ExporterForm } from "@/lib/exporter-fields";
 import type { ImportPurpose } from "@/lib/api/client-import-tax-rule";
 import type {
   NfeContextState,
@@ -28,6 +29,7 @@ import { bffErrorMessage, bffFetcher } from "@/lib/bff/client";
 import {
   itemClassificationsUrl,
   nfeContextUrl,
+  nfeDocumentPlanUrl,
   resolveNfeContext,
   saveNfeItemClassifications,
 } from "@/lib/bff/import-process";
@@ -127,6 +129,7 @@ export function NfeContextReview({
   snapshotId: string;
   onWorkflowChange: () => Promise<unknown>;
 }) {
+  const { mutate: refreshCache } = useSWRConfig();
   const url = nfeContextUrl(processId, snapshotId);
   const { data, error, isLoading, mutate } = useSWR<NfeContextState>(url, bffFetcher);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -143,7 +146,7 @@ export function NfeContextReview({
         overrides: {},
       });
       await mutate(resolved, { revalidate: false });
-      await onWorkflowChange();
+      await Promise.all([onWorkflowChange(), refreshCache(nfeDocumentPlanUrl(processId, resolved.snapshot_id))]);
     } catch (requestError) {
       setActionError(bffErrorMessage(requestError));
     } finally {
@@ -165,7 +168,7 @@ export function NfeContextReview({
               {refreshing ? <LoaderCircle className="animate-spin" size={16} /> : <RefreshCw size={16} />}
               {refreshing ? "Consultando..." : "Atualizar dados da DUIMP"}
             </button>
-            <button type="button" className="button button-primary" disabled={!data} onClick={() => setSheetOpen(true)}>
+            <button type="button" className="button button-primary" disabled={!data?.exporters} onClick={() => setSheetOpen(true)}>
               <PencilLine size={16} /> Revisar dados
             </button>
           </>
@@ -187,7 +190,7 @@ export function NfeContextReview({
               <div>
                 <p className="font-semibold">{data.ready_for_draft ? "Contexto fiscal completo" : "Existem dados obrigatórios pendentes"}</p>
                 {!data.ready_for_draft ? (
-                  <p className="mt-1">{data.missing_fields.map((field) => missingLabels[field] ?? field).join(" · ")}</p>
+                  <p className="mt-1">{data.missing_fields.filter(field => !field.startsWith("exporters.")).map((field) => missingLabels[field] ?? field).join(" · ")}</p>
                 ) : <p className="mt-1">Os itens já podem receber finalidade e regra tributária.</p>}
               </div>
             </div>
@@ -199,10 +202,21 @@ export function NfeContextReview({
               <ContextItem label="UF do desembaraço" value={data.normalized.clearance_state} source={data.fields.clearance_state?.source} />
               <ContextItem label="Data de desembaraço" value={data.normalized.clearance_date} source={data.fields.clearance_date?.source} />
               <ContextItem label="Via de transporte" value={data.normalized.transport_mode_code ? `${data.normalized.transport_mode_code} — ${transportModes[data.normalized.transport_mode_code] ?? "Não identificada"}` : null} source={data.fields.transport_mode_code?.source} />
-              <ContextItem label="Fornecedor estrangeiro" value={data.normalized.foreign_supplier?.name} source={data.fields["foreign_supplier.name"]?.source} />
-              <ContextItem label="País do fornecedor" value={data.normalized.foreign_supplier?.country_name} source={data.fields["foreign_supplier.country_name"]?.source} />
-              <ContextItem label="Código do país" value={data.normalized.foreign_supplier?.country_code} source={data.fields["foreign_supplier.country_code"]?.source} />
             </dl>
+            <div className="mt-6 grid gap-4 lg:grid-cols-2">
+              {Object.entries(data.exporters ?? {}).map(([key, block]) => <section key={key} className="rounded-xl border border-border p-4">
+                <h3 className="font-semibold">{block.supplier.name || "Fornecedor estrangeiro"}</h3>
+                <p className="text-sm text-muted-foreground">{block.supplier.code || key} · {block.item_count} item(ns)</p>
+                <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <ContextItem label="País" value={block.supplier.country_name} source={block.sources.country_name} />
+                  <ContextItem label="BACEN" value={block.supplier.country_code} source={block.sources.country_code} />
+                  <ContextItem label="Logradouro" value={block.supplier.address?.street} source={block.sources["address.street"]} />
+                </dl>
+                {Object.entries(block.issues).length ? <ul className="mt-3 text-sm text-destructive">{Object.entries(block.issues).map(([field, message]) =>
+                  <li key={field}>{exporterFields[field as ExporterField]?.[0] ?? "Vínculo do item"}: {message}</li>)}</ul> : <p className="mt-3 text-sm text-sage-strong">Dados do exportador completos</p>}
+              </section>)}
+            </div>
+            {!data.exporters && <p className="mt-4 text-sm">A API ainda não disponibilizou a revisão por exportador. Atualize a página após a publicação da API.</p>}
 
             {data.missing_fields.includes("registration_date") ? (
               <p className="mt-6 rounded-xl bg-destructive/5 p-4 text-sm text-destructive">
@@ -247,7 +261,7 @@ export function NfeContextReview({
               onSaved={async (resolved) => {
                 await mutate(resolved, { revalidate: false });
                 setSheetOpen(false);
-                await onWorkflowChange();
+                await Promise.all([onWorkflowChange(), refreshCache(nfeDocumentPlanUrl(processId, resolved.snapshot_id))]);
               }}
             />
           ) : null}
@@ -270,17 +284,17 @@ function NfeContextForm({
   onCancel: () => void;
   onSaved: (context: NfeContextState) => Promise<void>;
 }) {
-  const supplier = context.normalized.foreign_supplier ?? {};
+  const groups = context.exporters ?? {};
+  const [forms, setForms] = useState<Record<string, ExporterForm>>(() =>
+    Object.fromEntries(Object.entries(groups).map(([key, block]) => [key, exporterForm(block.supplier)])));
   const [values, setValues] = useState({
     clearance_location: context.normalized.clearance_location ?? "",
     clearance_state: context.normalized.clearance_state ?? "",
     clearance_date: context.normalized.clearance_date ?? "",
     transport_mode_code: context.normalized.transport_mode_code ?? "",
-    supplier_name: supplier.name ?? "",
-    country_code: supplier.country_code ?? "",
-    country_name: supplier.country_name ?? "",
-    country_iso_alpha_2: supplier.country_iso_alpha_2 ?? "",
   });
+  const locationLength = Array.from(values.clearance_location.trim()).length;
+  const locationError = locationLength > 60 ? `Local de desembaraço: ${locationLength} caracteres. O máximo é 60.` : "";
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -292,24 +306,30 @@ function NfeContextForm({
     event.preventDefault();
     setSaving(true);
     setError(null);
+    if (locationError) {
+      setSaving(false); setError(locationError); focusField("clearance_location"); return;
+    }
     const overrides: ResolveNfeContextPayload["overrides"] = {};
     const changed = (value: string, original: unknown) => value.trim() !== String(original ?? "").trim();
     if (changed(values.clearance_location, context.normalized.clearance_location)) overrides.clearance_location = values.clearance_location.trim();
     if (changed(values.clearance_state, context.normalized.clearance_state)) overrides.clearance_state = values.clearance_state.trim().toUpperCase();
     if (changed(values.clearance_date, context.normalized.clearance_date)) overrides.clearance_date = values.clearance_date;
     if (changed(values.transport_mode_code, context.normalized.transport_mode_code)) overrides.transport_mode_code = values.transport_mode_code;
-    const foreignSupplier: NonNullable<ResolveNfeContextPayload["overrides"]["foreign_supplier"]> = {};
-    if (changed(values.supplier_name, supplier.name)) foreignSupplier.name = values.supplier_name.trim();
-    if (changed(values.country_code, supplier.country_code)) foreignSupplier.country_code = values.country_code.trim();
-    if (changed(values.country_name, supplier.country_name)) foreignSupplier.country_name = values.country_name.trim();
-    if (changed(values.country_iso_alpha_2, supplier.country_iso_alpha_2)) foreignSupplier.country_iso_alpha_2 = values.country_iso_alpha_2.trim().toUpperCase();
-    if (Object.keys(foreignSupplier).length) overrides.foreign_supplier = foreignSupplier;
-
-    if (!values.country_code.trim()) {
-      setError("Selecione o país do fornecedor na lista para identificar o código BACEN.");
-      setSaving(false);
-      return;
+    const patches: NonNullable<typeof overrides.exporters> = {};
+    for (const [key, form] of Object.entries(forms)) {
+      const original = exporterForm(groups[key].supplier);
+      for (const path of exporterPaths) {
+        const issue = exporterError(path, form[path]);
+        if (issue) {
+          setError(`${groups[key].supplier.code || key} · ${issue}`);
+          focusField(encodeURIComponent(key) + "." + path);
+          setSaving(false);
+          return;
+        }
+        if (changed(form[path], original[path])) (patches[key] ??= {})[path] = form[path].trim();
+      }
     }
+    overrides.exporters = patches;
 
     try {
       const resolved = await resolveNfeContext(processId, {
@@ -328,43 +348,15 @@ function NfeContextForm({
   return (
     <form onSubmit={submit} className="mt-7 space-y-6">
       <div className="grid gap-5 sm:grid-cols-2">
-        <label className="sm:col-span-2"><span className="field-label">Local de desembaraço *</span><input className="field-input" value={values.clearance_location} onChange={(event) => setValue("clearance_location", event.target.value)} required /></label>
+        <label data-field="clearance_location" className="sm:col-span-2"><span className="field-label">Local de desembaraço *</span><input className="field-input" value={values.clearance_location} onChange={(event) => setValue("clearance_location", event.target.value)} required aria-invalid={!!locationError} /><span className={locationError ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>{locationError || `${locationLength}/60`}</span></label>
         <label><span className="field-label">UF do desembaraço *</span><input className="field-input uppercase" value={values.clearance_state} onChange={(event) => setValue("clearance_state", event.target.value.slice(0, 2))} minLength={2} maxLength={2} required /></label>
         <label><span className="field-label">Data de desembaraço *</span><input className="field-input" type="date" value={values.clearance_date} onChange={(event) => setValue("clearance_date", event.target.value)} required /></label>
         <label className="sm:col-span-2"><span className="field-label">Via de transporte *</span><select className="field-input" value={values.transport_mode_code} onChange={(event) => setValue("transport_mode_code", event.target.value)} required><option value="">Selecione</option>{Object.entries(transportModes).map(([code, label]) => <option key={code} value={code}>{code} — {label}</option>)}</select></label>
       </div>
-      <div className="border-t border-border pt-6">
-        <h3 className="font-semibold">Fornecedor estrangeiro</h3>
-        <div className="mt-4 grid gap-5 sm:grid-cols-2">
-          <label className="sm:col-span-2"><span className="field-label">Nome</span><input className="field-input" value={values.supplier_name} onChange={(event) => setValue("supplier_name", event.target.value)} /></label>
-          <div className="sm:col-span-2">
-            <CountrySearch
-              value={values.country_name}
-              selectedCode={values.country_code}
-              activeOn={context.normalized.registration_date}
-              disabled={saving}
-              onQueryChange={(countryName) => {
-                setValues((current) => ({
-                  ...current,
-                  country_name: countryName,
-                  country_code: "",
-                  country_iso_alpha_2: "",
-                }));
-                setError(null);
-              }}
-              onSelect={(country) => {
-                setValues((current) => ({
-                  ...current,
-                  country_name: country.name,
-                  country_code: country.bacen_code,
-                  country_iso_alpha_2: country.iso_alpha_2 ?? "",
-                }));
-                setError(null);
-              }}
-            />
-          </div>
-        </div>
-      </div>
+      {Object.entries(groups).map(([key, block]) => <ExporterContextFields key={key} group={encodeURIComponent(key)}
+        title={`${block.supplier.name || "Fornecedor estrangeiro"} · ${block.supplier.code || key}`}
+        values={forms[key]} activeOn={context.normalized.registration_date} disabled={saving}
+        onChange={patch => { setError(null); setForms(current => ({...current, [key]: {...current[key], ...patch}})); }} />)}
       {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
       <div className="flex justify-end gap-3 border-t border-border pt-5">
         <button type="button" className="button button-secondary" onClick={onCancel} disabled={saving}>Cancelar</button>

@@ -34,8 +34,27 @@ export async function bffFetcher<T>(url: string): Promise<T> {
   throw new Error("Não foi possível carregar os dados.");
 }
 
+export function apiFieldErrors(error: unknown): Array<{field: string; message: string}> {
+  if (!axios.isAxiosError(error)) return [];
+  const messages: unknown = error.response?.data?.messages;
+  const result: Array<{field: string; message: string}> = [];
+  function collect(value: unknown, path: string) {
+    if (typeof value === "string") result.push({field: path, message: value
+      .replace(/^Length must be between (\d+) and (\d+)\.$/, "Informe de $1 a $2 caracteres.")
+      .replace(/^Longer than maximum length (\d+)\.$/, "Informe no máximo $1 caracteres.")
+      .replace(/^Not a valid string\.$/, "Informe um texto válido.")
+      .replace(/^Not a valid number\.$/, "Informe um número válido.")});
+    else if (Array.isArray(value)) value.forEach(v => collect(v, path));
+    else if (value && typeof value === "object") Object.entries(value).forEach(([k,v]) => collect(v, path ? path + "." + k : k));
+  }
+  collect(messages, "");
+  return result;
+}
+
 export function bffErrorMessage(error: unknown) {
   if (axios.isAxiosError<{ error?: string; message?: string }>(error)) {
+    const details = apiFieldErrors(error);
+    if (details.length) return details.map(d => d.field + ": " + d.message).join(" · ");
     return (
       error.response?.data?.message ??
       error.response?.data?.error ??

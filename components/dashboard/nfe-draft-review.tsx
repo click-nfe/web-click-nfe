@@ -242,6 +242,7 @@ function DraftCard({ document, processId, onOpen }: { document: NfePlannedDocume
           <Link href={`/dashboard/processos/${processId}/rascunhos/${draft.id}`} target="_blank" className="button button-primary"><ExternalLink size={16} /> Configurar nota</Link>
         </div>
       </div>
+      {document.draft_supplier_differs && <p className="px-5 pb-4 text-sm text-amber-700 dark:text-amber-300">O fornecedor salvo neste rascunho difere da etapa 3. Abra “Configurar nota” para comparar e escolher os campos que deseja atualizar.</p>}
       {errors.length || warnings.length ? (
         <div className="flex flex-wrap gap-2 border-t border-border px-5 py-3 text-xs">
           {errors.length ? <span className="rounded-full bg-red-100 px-3 py-1 font-semibold text-red-700 dark:bg-red-950/50 dark:text-red-300">{errors.length} erro(s)</span> : null}
