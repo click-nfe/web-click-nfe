@@ -325,6 +325,11 @@ function DocumentCard({ document }: { document: NfePlannedDocument }) {
           <p className="mt-1 text-sm text-muted-foreground">
             {document.exporter_code ? `Exportador ${document.exporter_code} · ` : ""}{document.items_count} item(ns)
           </p>
+          {document.foreign_supplier?.country_name && <p className="mt-1 text-sm text-muted-foreground">
+            {document.foreign_supplier.country_name}{document.foreign_supplier.country_code && ` · BACEN ${document.foreign_supplier.country_code}`}
+          </p>}
+          {document.foreign_supplier?.address?.street && <p className="mt-1 text-sm text-muted-foreground">{document.foreign_supplier.address.street}</p>}
+
         </div>
         <div className="text-left sm:text-right">
           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Total planejado</p>

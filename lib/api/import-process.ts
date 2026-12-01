@@ -1,3 +1,4 @@
+import type { ExporterBlock, ExporterForm } from "@/lib/exporter-fields";
 import type { AxiosRequestConfig } from "axios";
 
 import type { ImportPurpose } from "@/lib/api/client-import-tax-rule";
@@ -178,6 +179,7 @@ export type NfeContextField = {
 };
 
 export type NfeContextState = {
+  exporters?: Record<string, ExporterBlock>;
   process_id: string;
   snapshot_id: string;
   normalized: {
@@ -221,6 +223,7 @@ export type ResolveNfeContextPayload = {
   duimp_snapshot_id: string;
   refresh_external: boolean;
   overrides: {
+    exporters?: Record<string, Partial<ExporterForm>>;
     clearance_location?: string;
     clearance_state?: string;
     clearance_date?: string;
@@ -324,6 +327,7 @@ export type NfePlannedDocumentItem = {
 };
 
 export type NfePlannedDocument = {
+  draft_supplier_differs?: boolean;
   id: string;
   ordinal: number;
   status: string;
@@ -333,6 +337,8 @@ export type NfePlannedDocument = {
     name?: string | null;
     legal_name?: string | null;
     foreign_tax_id?: string | null;
+    country_code?: string | null;
+    address?: {street?: string | null};
     country_name?: string | null;
   } | null;
   operation_nature: string;
@@ -456,6 +462,7 @@ export type NfeDraftItem = {
 };
 
 export type NfeDraftDetail = {
+  reviewedRecipient?: Record<string, unknown> | null;
   draft: NfeDraftRecord;
   items: NfeDraftItem[];
   xmlVersions: Array<Record<string, unknown>>;
