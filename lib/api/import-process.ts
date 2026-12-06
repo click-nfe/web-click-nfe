@@ -483,6 +483,7 @@ export type NfeDraftValidation = {
 
 export type UpdateNfeDraftPayload = {
   document?: {
+    print_type?: "1" | "2";
     operation_nature?: string | null;
     product_code_source?: "duimp" | "part_number";
     foreign_id_mode?: "source" | "zero_placeholder";
