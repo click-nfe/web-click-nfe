@@ -1,8 +1,10 @@
 "use client";
 
 import { AlertTriangle, CheckCircle2, Download, FileCode2, Hash, LoaderCircle, ShieldAlert } from "lucide-react";
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import useSWR from "swr";
+import { nextDraftNumber } from "@/lib/draft-number";
+import { Sheet } from "@/components/ui/sheet";
 import { NfeSectionHeader } from "@/components/dashboard/nfe-section-header";
 import type { NfeNumberSequence } from "@/lib/api/nfe-number-sequence";
 import { routes } from "@/lib/api/routes";
@@ -10,6 +12,7 @@ import { routes } from "@/lib/api/routes";
 import type { NfeChildXmlResult, NfeDocumentPlan, NfePlannedDocument } from "@/lib/api/import-process";
 import { bffErrorMessage, bffFetcher } from "@/lib/bff/client";
 import {
+  assignDraftNumber,
   danfePreviewUrl,
   generateNfeChildXmls,
   nfeChildXmlBundleUrl,
@@ -37,32 +40,33 @@ export function xmlIsCurrent(document: NfePlannedDocument) {
 }
 
 export function NfeChildXmlPanel({
+  onPlanRefresh,
   clientId,
   processId,
   snapshotId,
   plan,
-  onConfigureSequence,
   onPlanChange,
   onWorkflowChange,
 }: {
+  onPlanRefresh: () => Promise<unknown>;
   clientId: string;
   processId: string;
   snapshotId: string;
   plan: NfeDocumentPlan;
-  onConfigureSequence: (series: string) => void;
   onPlanChange: (plan: NfeDocumentPlan) => Promise<unknown>;
   onWorkflowChange: () => Promise<unknown>;
 }) {
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<NfeChildXmlResult[]>([]);
-  const { data: sequences } = useSWR<NfeNumberSequence[]>(routes.bff.client.nfeNumberSequences(clientId), bffFetcher);
+  const [selected, setSelected] = useState<NfePlannedDocument | null>(null);
+  const { data: sequences, mutate: refreshSequences } = useSWR<NfeNumberSequence[]>(routes.bff.client.nfeNumberSequences(clientId), bffFetcher);
   const allDraftsReady = plan.progress.all_drafts_created
     && plan.documents.every((document) => document.draft && !(document.draft.validation_errors ?? []).length);
   const allXmlsValid = plan.documents.length > 0
     && plan.documents.every((document) => xmlIsCurrent(document) && document.draft?.latest_xml?.xsd_valid === true);
-  const canNumber = plan.documents.every((document) => document.draft?.number || sequences?.some((sequence) =>
-    sequence.environment === "production" && sequence.model === "55" && sequence.series === document.draft?.series && sequence.status === "active"));
+  const canNumber = plan.documents.every(({ draft }) => draft && (draft.number != null
+    || nextDraftNumber(sequences ?? [], draft.series) !== null));
   const allUnnumbered = allDraftsReady && plan.documents.every((document) => !document.draft?.number && !document.draft?.access_key);
 
   async function generate() {
@@ -118,7 +122,7 @@ export function NfeChildXmlPanel({
         <div className="rounded-2xl border border-border bg-muted/35 p-4 text-sm">
           <p className="font-semibold">XML de trabalho sem número</p>
           <p className="mt-1 text-muted-foreground">Inclui itens, tributos e dados da importação, sem nNF, chave ou validade fiscal. Você também pode baixar a prévia da DANFE para conferência. O XML não é validado no XSD e não pode ser assinado ou transmitido.</p>
-          {allUnnumbered && !canNumber ? <p className="mt-2 text-muted-foreground">Para criar XMLs numerados e validar no XSD, configure a sequência da NF-e nas notas abaixo.</p> : null}
+          {allUnnumbered && !canNumber ? <p className="mt-2 text-muted-foreground">Para criar XMLs numerados e validar no XSD, defina a numeração nas notas abaixo.</p> : null}
         </div>
 
         {plan.documents.map((document) => {
@@ -163,9 +167,9 @@ export function NfeChildXmlPanel({
               {result?.message ? <p className="mt-3 text-sm text-destructive" role="alert">{result.message}</p> : null}
               {draft && !draft.number ? (
                 <div className="mt-4 space-y-2">
-                  <p className="text-sm text-muted-foreground">Para gerar um XML válido no XSD, configure a sequência da série {draft.series}. O XML de trabalho acima pode ser baixado sem numeração.</p>
-                  <button type="button" className="button button-secondary" onClick={() => onConfigureSequence(draft.series)}>
-                    <Hash size={16} /> Configurar numeração · série {draft.series}
+                  <p className="text-sm text-muted-foreground">Escolha a série e o número desta nota para reservá-los antes de gerar o XML.</p>
+                  <button type="button" className="button button-secondary" onClick={() => setSelected(document)}>
+                    <Hash size={16} /> Definir série e número desta nota
                   </button>
                 </div>
               ) : null}
@@ -184,8 +188,57 @@ export function NfeChildXmlPanel({
             <Download size={16} /> Baixar todos os XMLs (.zip)
           </a>
         ) : null}
-        <p className="text-xs text-muted-foreground">Os XMLs são diagnósticos e não assinados. A transmissão à SEFAZ permanece indisponível.</p>
+        <p className="text-xs text-muted-foreground">Os XMLs desta etapa não são assinados. Somente os numerados e válidos no XSD podem seguir para assinatura.</p>
       </div>
+      {selected?.draft ? <DraftNumberSheet key={selected.draft.id} document={selected} sequences={sequences ?? []}
+        onClose={() => setSelected(null)}
+        onSaved={async () => {
+          setSelected(null);
+          await Promise.all([refreshSequences(), onPlanRefresh(), onWorkflowChange()]);
+        }} /> : null}
     </section>
   );
+}
+
+function DraftNumberSheet({ document, sequences, onClose, onSaved }: {
+  document: NfePlannedDocument;
+  sequences: NfeNumberSequence[];
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const draft = document.draft!;
+  const [series, setSeries] = useState(draft.series);
+  const [typed, setTyped] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const number = typed ?? String(nextDraftNumber(sequences, series) ?? "");
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setError("");
+    setSaving(true);
+    try {
+      await assignDraftNumber(draft.id, series, Number(number));
+      await onSaved();
+    } catch (cause) {
+      setError(bffErrorMessage(cause));
+    } finally {
+      setSaving(false);
+    }
+  }
+  return <Sheet open onOpenChange={open => { if (!open && !saving) onClose(); }}
+    title={`Numeração da NF-e filha ${document.ordinal}`} description={supplierName(document)}>
+    <form onSubmit={submit} className="mt-6 space-y-4">
+      <label className="block">Número dessa nota
+        <input className="field-input mt-1" value={number} onChange={e => setTyped(e.target.value)}
+          inputMode="numeric" pattern="0*[1-9][0-9]{0,8}" maxLength={9} required />
+      </label>
+      <label className="block">Série
+        <input className="field-input mt-1" value={series} onChange={e => { setSeries(e.target.value); setTyped(null); }}
+          inputMode="numeric" pattern="[0-9]{1,3}" maxLength={3} required />
+      </label>
+      <p className="text-sm text-muted-foreground">Confira se esse número está livre nos outros emissores. Ao salvar, ele ficará reservado para esta nota.</p>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      <button type="submit" disabled={saving} className="button button-primary">{saving ? "Reservando..." : "Reservar número"}</button>
+    </form>
+  </Sheet>;
 }

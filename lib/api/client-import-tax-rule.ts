@@ -15,6 +15,7 @@ export type ImportTaxConfiguration = {
   icms_origin: string;
   icms_cst: string;
   icms_rate?: string;
+  icms_gross_up_rate?: string;
   icms_base_reduction_rate?: string;
   icms_deferment_rate?: string;
   icms_st_base_method?: "4" | "6";
