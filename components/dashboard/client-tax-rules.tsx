@@ -130,6 +130,7 @@ type RuleFormValues = {
   icmsOrigin: string;
   icmsCst: string;
   icmsRate: string;
+  grossUpRate: string;
   baseReductionRate: string;
   defermentRate: string;
   stBaseMethod: "4" | "6";
@@ -194,6 +195,7 @@ function formValues(
     icmsOrigin: String(configuration?.icms_origin ?? "1"),
     icmsCst: String(configuration?.icms_cst ?? "90").padStart(2, "0"),
     icmsRate: String(configuration?.icms_rate ?? ""),
+    grossUpRate: String(configuration?.icms_gross_up_rate ?? ""),
     baseReductionRate: String(configuration?.icms_base_reduction_rate ?? ""),
     defermentRate: String(configuration?.icms_deferment_rate ?? ""),
     stBaseMethod: configuration?.icms_st_base_method === "6" ? "6" : "4",
@@ -245,6 +247,7 @@ function scopeDescription(rule: ClientImportTaxRule) {
 
 function icmsDescription(configuration: ImportTaxConfiguration) {
   const parts = [`CST ${configuration.icms_cst}`];
+  if (configuration.icms_gross_up_rate) parts.push(`${configuration.icms_gross_up_rate}% na composição da base`);
   if (configuration.icms_rate) parts.push(`${configuration.icms_rate}% próprio`);
   if (configuration.icms_base_reduction_rate) parts.push(`redução ${configuration.icms_base_reduction_rate}%`);
   if (configuration.icms_st_rate) parts.push(`ST ${configuration.icms_st_rate}%`);
@@ -317,6 +320,9 @@ function RuleForm({
       const parsed = numericValue(value);
       return Number.isFinite(parsed) && parsed >= minimum && parsed <= maximum;
     };
+    if (values.icmsCst === "90" && values.grossUpRate.trim() && !validRange(values.grossUpRate, 0.0001, 99.9999)) {
+      return "A alíquota de composição da base deve ser maior que 0 e menor que 100%.";
+    }
     if (ownRateRequired && !validRange(values.icmsRate, 0.0001, 100)) {
       return "Informe uma alíquota nominal maior que zero e de até 100%.";
     }
@@ -386,6 +392,8 @@ function RuleForm({
 
     if (ownRate && rate) configuration.icms_rate = rate;
     else delete configuration.icms_rate;
+    if (values.icmsCst === "90" && values.grossUpRate.trim()) configuration.icms_gross_up_rate = optionalRate(values.grossUpRate);
+    else delete configuration.icms_gross_up_rate;
     if (ownReduction && reduction) configuration.icms_base_reduction_rate = reduction;
     else delete configuration.icms_base_reduction_rate;
     if (values.icmsCst === "51" && deferment) configuration.icms_deferment_rate = deferment;
@@ -565,10 +573,17 @@ function RuleForm({
           </label>
           {ownRate ? (
             <label className="grid gap-2 text-sm font-semibold">
-              Alíquota nominal (%) {["00", "10", "20", "70", "90"].includes(values.icmsCst) ? "*" : ""}
+              {values.icmsCst === "90" ? "Alíquota destacada no XML (%)" : "Alíquota nominal (%)"} {["00", "10", "20", "70", "90"].includes(values.icmsCst) ? "*" : ""}
               <input className="field-input" inputMode="decimal" value={values.icmsRate} onChange={(event) => setValue("icmsRate", event.target.value)} placeholder="12,00" />
             </label>
           ) : null}
+          {values.icmsCst === "90" && (
+            <label className="grid gap-2 text-sm font-semibold">
+              Alíquota para compor a base por dentro (%)
+              <input className="field-input" inputMode="decimal" value={values.grossUpRate} onChange={e => setValue("grossUpRate", e.target.value)} placeholder="Usar a alíquota destacada" />
+              <span className="text-xs font-normal text-muted-foreground">Opcional. Preencha somente se o responsável fiscal indicar uma alíquota diferente para compor a base.</span>
+            </label>
+          )}
           {ownReduction ? (
             <label className="grid gap-2 text-sm font-semibold">
               Redução da base (%) {["20", "70"].includes(values.icmsCst) ? "*" : ""}

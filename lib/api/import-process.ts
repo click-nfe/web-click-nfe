@@ -1015,3 +1015,10 @@ export async function downloadAuthorizedDanfe(token: string, draftId: string) {
     ...bearerConfig(token), responseType: "arraybuffer",
   });
 }
+
+
+export async function assignDraftNumber(token: string, id: string, payload: { series: string; number: number }) {
+  return (await apiClient.put<{ draft_id: string; series: string; number: number }>(
+    routes.backend.importProcess.draftNumber(id), payload, bearerConfig(token),
+  )).data;
+}

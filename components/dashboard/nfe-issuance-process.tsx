@@ -59,7 +59,6 @@ export function NfeIssuanceProcess({ processId }: { processId: string }) {
   const { data: portalAvailability } = usePortalUnicoAvailability();
   const portalUnavailable = portalAvailability?.state === "unavailable";
   const [sequenceSheetOpen, setSequenceSheetOpen] = useState(false);
-  const [sequenceSeries, setSequenceSeries] = useState<string | null>(null);
   const [duimpNumber, setDuimpNumber] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -143,7 +142,7 @@ export function NfeIssuanceProcess({ processId }: { processId: string }) {
         <section id="nfe-cliente" className="surface-card mt-8 scroll-mt-56 lg:scroll-mt-40">
           <NfeSectionHeader step={1} title="Cliente e configuração" summary={client?.nome_resumido || client?.razao_social || "Perfil fiscal do emitente"} />
           {clientId && !hasSnapshot ? (
-            <ClientIssuanceReadinessPanel clientId={clientId} readiness={readiness} onConfigureSequence={() => { setSequenceSeries(null); setSequenceSheetOpen(true); }} />
+            <ClientIssuanceReadinessPanel clientId={clientId} readiness={readiness} onConfigureSequence={() => setSequenceSheetOpen(true)} />
           ) : (
             <div className="p-5 text-sm text-muted-foreground sm:p-6">
               {client ? `${client.nome_resumido || client.razao_social} · ${formatCnpj(client.cnpj)}` : "Carregando cliente..."}
@@ -228,7 +227,6 @@ export function NfeIssuanceProcess({ processId }: { processId: string }) {
           clientId={clientId}
           snapshotId={workflow.latest_snapshot.id}
           requiresRebuild={workflow.next_action === "create_document_plan" && workflow.prerequisites.has_document_plan}
-          onConfigureSequence={(series) => { setSequenceSeries(series); setSequenceSheetOpen(true); }}
           onWorkflowChange={() => workflowRequest.mutate()}
         />
       ) : null}
@@ -239,10 +237,7 @@ export function NfeIssuanceProcess({ processId }: { processId: string }) {
           open={sequenceSheetOpen}
           onOpenChange={setSequenceSheetOpen}
           clientId={clientId}
-          defaultSeries={sequenceSeries ?? undefined}
-          sequence={sequenceSeries
-            ? sequencesRequest.data?.find((item) => item.environment === "production" && item.model === "55" && item.series === sequenceSeries)
-            : readiness.activeSequence}
+          sequence={readiness.activeSequence}
           onSaved={async (sequence) => {
             await readiness.setSequence(sequence);
             await sequencesRequest.mutate();

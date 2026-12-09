@@ -94,6 +94,7 @@ export const routes = {
         `/import-processes/${resourceId(id)}/nfe-document-plan/xmls/unnumbered-download`,
       drafts: (id: string) =>
         `/import-processes/${resourceId(id)}/nfe-drafts`,
+      draftNumber: (id: string) => `/nfe-drafts/${resourceId(id)}/number`,
       draft: (id: string) => `/nfe-drafts/${resourceId(id)}`,
       draftItem: (id: string, itemId: string) =>
         `/nfe-drafts/${resourceId(id)}/items/${resourceId(itemId)}`,
@@ -151,6 +152,7 @@ export const routes = {
         `/api/import-processes/${resourceId(id)}/document-plan`,
       drafts: (id: string) =>
         `/api/import-processes/${resourceId(id)}/drafts`,
+      draftNumber: (id: string) => `/api/nfe-drafts/${resourceId(id)}/number`,
       draft: (id: string) => `/api/nfe-drafts/${resourceId(id)}`,
       draftItem: (id: string, itemId: string) =>
         `/api/nfe-drafts/${resourceId(id)}/items/${resourceId(itemId)}`,

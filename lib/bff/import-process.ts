@@ -258,3 +258,10 @@ export function authorizedNfeUrl(draftId: string) {
 export function authorizedDanfeUrl(draftId: string) {
   return routes.bff.importProcess.draftDanfe(draftId);
 }
+
+
+export async function assignDraftNumber(id: string, series: string, number: number) {
+  return (await bffClient.put<{ draft_id: string; series: string; number: number }>(
+    routes.bff.importProcess.draftNumber(id), { series, number },
+  )).data;
+}
