@@ -573,7 +573,7 @@ function RuleForm({
           </label>
           {ownRate ? (
             <label className="grid gap-2 text-sm font-semibold">
-              {values.icmsCst === "90" ? "Alíquota destacada no XML (%)" : "Alíquota nominal (%)"} {["00", "10", "20", "70", "90"].includes(values.icmsCst) ? "*" : ""}
+              Alíquota nominal (%) {["00", "10", "20", "70", "90"].includes(values.icmsCst) ? "*" : ""}
               <input className="field-input" inputMode="decimal" value={values.icmsRate} onChange={(event) => setValue("icmsRate", event.target.value)} placeholder="12,00" />
             </label>
           ) : null}
