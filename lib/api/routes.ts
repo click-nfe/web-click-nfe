@@ -113,6 +113,7 @@ export const routes = {
       draftSefaz: (id: string) => `/nfe-drafts/${resourceId(id)}/sefaz`,
       draftSefazTransmit: (id: string) => `/nfe-drafts/${resourceId(id)}/sefaz/transmit`,
       draftSefazReconcile: (id: string) => `/nfe-drafts/${resourceId(id)}/sefaz/reconcile`,
+      draftSefazConnection: (id: string, environment: "homologacao" | "producao") => `/nfe-drafts/${resourceId(id)}/sefaz/connection/${environment}`,
       draftAuthorizedXml: (id: string) => `/nfe-drafts/${resourceId(id)}/sefaz/authorized-xml`,
       draftDanfe: (id: string) => `/nfe-drafts/${resourceId(id)}/sefaz/danfe`,
     },
@@ -171,6 +172,7 @@ export const routes = {
       draftSefaz: (id: string) => `/api/nfe-drafts/${resourceId(id)}/sefaz`,
       draftSefazTransmit: (id: string) => `/api/nfe-drafts/${resourceId(id)}/sefaz/transmit`,
       draftSefazReconcile: (id: string) => `/api/nfe-drafts/${resourceId(id)}/sefaz/reconcile`,
+      draftSefazConnection: (id: string, environment: "homologacao" | "producao") => `/api/nfe-drafts/${resourceId(id)}/sefaz/connection/${environment}`,
       draftAuthorizedXml: (id: string) => `/api/nfe-drafts/${resourceId(id)}/sefaz/authorized-xml`,
       draftDanfe: (id: string) => `/api/nfe-drafts/${resourceId(id)}/sefaz/danfe`,
       documentPlanXmls: (id: string) =>
