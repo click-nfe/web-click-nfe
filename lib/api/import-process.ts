@@ -404,6 +404,15 @@ export type NfeDraftSummary = {
   updated_at: string | null;
 };
 
+export type SefazEnvironment = "homologacao" | "producao";
+
+export type SefazConnection = {
+  environment: SefazEnvironment;
+  cuf: string;
+  code: string;
+  message: string;
+};
+
 export type NfeSefazStatus = {
   id?: string;
   status: "not_signed" | "signed" | "submission_pending" | "submitted" | "processing" | "authorized" | "rejected" | "denied";
@@ -995,6 +1004,13 @@ export async function getNfeSefazStatus(token: string, draftId: string) {
 
 export async function transmitNfe(token: string, draftId: string) {
   const response = await apiClient.post<NfeSefazStatus>(routes.backend.importProcess.draftSefazTransmit(draftId), {}, bearerConfig(token));
+  return response.data;
+}
+
+export async function checkNfeConnection(token: string, draftId: string, environment: SefazEnvironment) {
+  const response = await apiClient.post<SefazConnection>(
+    routes.backend.importProcess.draftSefazConnection(draftId, environment), {}, bearerConfig(token),
+  );
   return response.data;
 }
 

@@ -16,6 +16,8 @@ import type {
   NfeItemClassificationState,
   NfeWorkflowState,
   NfeSefazStatus,
+  SefazConnection,
+  SefazEnvironment,
   ResolveNfeContextPayload,
   SaveNfeItemClassificationsPayload,
   UpdateImportProcessPayload,
@@ -244,6 +246,12 @@ export function nfeSefazUrl(draftId: string) {
 
 export async function transmitNfe(draftId: string) {
   return (await bffClient.post<NfeSefazStatus>(routes.bff.importProcess.draftSefazTransmit(draftId))).data;
+}
+
+export async function checkNfeConnection(draftId: string, environment: SefazEnvironment) {
+  return (await bffClient.post<SefazConnection>(
+    routes.bff.importProcess.draftSefazConnection(draftId, environment),
+  )).data;
 }
 
 export async function reconcileNfe(draftId: string) {

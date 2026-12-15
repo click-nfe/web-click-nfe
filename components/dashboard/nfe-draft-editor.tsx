@@ -228,7 +228,7 @@ function editorState(detail: NfeDraftDetail): EditorState {
     supplierDistrict: text(recipientAddress.district),
     supplierCity: text(recipientAddress.city_name),
     paymentIndicator: text(payment.payment_indicator || "0"),
-    paymentMethod: text(payment.method),
+    paymentMethod: text(payment.method || "90"),
     paymentDescription: text(payment.description),
     paymentValue: text(payment.value),
     freightMode: text(transport.freight_mode || "9"),
@@ -281,6 +281,18 @@ function formIssues(values: EditorState): Issue[] {
     const count = Array.from(value.trim()).length;
     if (count && (count < min || count > max)) errors.push({field, severity: "error",
       message: `${label}: ${count} caracteres. Informe de ${min} a ${max}.`});
+  }
+  if (!/^\d{2}$/.test(values.paymentMethod)) {
+    errors.push({ field: "payment.method", severity: "error", message: "Informe o código de pagamento com dois dígitos." });
+  }
+  if (values.paymentMethod === "99") {
+    if (!values.paymentDescription.trim()) {
+      errors.push({ field: "payment.description", severity: "error", message: "Descreva o meio de pagamento para 99 — Outros." });
+    }
+    length("payment.description", "Descrição do pagamento", values.paymentDescription, 2, 60);
+  }
+  if (values.paymentMethod === "90" && values.paymentValue.trim() && !/^0+([.,]0+)?$/.test(values.paymentValue.trim())) {
+    errors.push({ field: "payment.value", severity: "error", message: "Para 90 — Sem pagamento, informe R$ 0,00." });
   }
   length("issuer.state_registration", "Inscrição estadual", values.issuerStateRegistration, 2, 20);
   length("document.operation_nature", "Natureza da operação", values.operationNature, 1, 60);
@@ -440,7 +452,6 @@ export function NfeDraftEditor({ processId, draftId }: { processId: string; draf
         other: number(values.otherCost || "0", "Outras despesas"),
       };
       const carrierFilled = [values.carrierTaxId, values.carrierName, values.carrierStateRegistration, values.carrierAddress, values.carrierCity, values.carrierState].some((value) => value.trim());
-      const paymentFilled = values.paymentMethod.trim().length === 2;
       const metadata: UpdateNfeDraftPayload = {
         document: {
           operation_nature: nullable(values.operationNature),
@@ -494,11 +505,11 @@ export function NfeDraftEditor({ processId, draftId }: { processId: string; draf
       if (values.issuerStateRegistration.trim()) {
         metadata.issuer = { state_registration: values.issuerStateRegistration.trim() };
       }
-      if (paymentFilled) metadata.payment = {
+      metadata.payment = {
         payment_indicator: values.paymentIndicator,
         method: values.paymentMethod,
-        description: nullable(values.paymentDescription),
-        value: paymentValue,
+        description: values.paymentMethod === "99" ? nullable(values.paymentDescription) : null,
+        value: values.paymentMethod === "90" ? "0.00" : paymentValue,
       };
 
       await updateNfeDraft(draftId, metadata);
@@ -651,7 +662,31 @@ function GeneralTab({ values, setValue, issues }: { values: EditorState; setValu
       <option value="2">Paisagem (horizontal)</option>
     </select>
     <p className="mt-2 text-xs text-muted-foreground">A orientação será usada no XML gerado com este rascunho e na sua prévia.</p>
-  </Field><Field label="Origem do código do item (cProd)" paths={["document.product_code_source"]} issues={issues}><select className="field-input" value={values.productCodeSource} onChange={(event) => setValue("productCodeSource", event.target.value as EditorState["productCodeSource"])}><option value="duimp">Código do Produto da DUIMP (padrão)</option><option value="part_number">Código interno do Catálogo (partnumber)</option></select><p className="mt-2 text-xs text-muted-foreground">Itens editados manualmente não são substituídos. Sem partnumber único com até 60 caracteres, o código da DUIMP permanece.</p></Field><Field label="Identificação do exportador (dest/idEstrangeiro)" paths={["document.foreign_id_mode"]} issues={issues}><select className="field-input" value={values.foreignIdMode} onChange={(event) => { const mode = event.target.value as EditorState["foreignIdMode"]; setValue("foreignIdMode", mode); setValue("supplierForeignId", mode === "zero_placeholder" ? "00.000.000/0000-00" : values.supplierSourceForeignId); }}><option value="source">Identificação consultada (padrão)</option><option value="zero_placeholder">00.000.000/0000-00</option></select><p className="mt-2 text-xs text-muted-foreground">Não modifica o CNPJ do adquirente na DI.</p></Field><Field label="Natureza da operação" paths={["document.operation_nature"]} issues={issues} wide><input className="field-input" value={values.operationNature} onChange={(event) => setValue("operationNature", event.target.value)} /></Field><Field label="Indicador de presença" paths={["document.presence_indicator"]} issues={issues}><select className="field-input" value={values.presenceIndicator} onChange={(event) => setValue("presenceIndicator", event.target.value)}><option value="">Não informado</option><option value="0">0 — Não se aplica</option><option value="1">1 — Presencial</option><option value="2">2 — Internet</option><option value="9">9 — Outros</option></select></Field><Field label="Indicador de intermediador" paths={["document.intermediary_indicator"]} issues={issues}><select className="field-input" value={values.intermediaryIndicator} onChange={(event) => setValue("intermediaryIndicator", event.target.value)}><option value="">Não informado</option><option value="0">Sem intermediador</option><option value="1">Com intermediador</option></select></Field></div><h3 className="mt-8 border-b border-border pb-2 font-semibold">Pagamento</h3><div className="mt-5 grid gap-5 md:grid-cols-2"><Field label="Método (código com 2 dígitos)" paths={["payment.method"]} issues={issues}><input className="field-input font-mono" maxLength={2} value={values.paymentMethod} onChange={(event) => setValue("paymentMethod", event.target.value.replace(/\D/g, "").slice(0, 2))} placeholder="90" /></Field><Field label="Indicador" paths={["payment.payment_indicator"]} issues={issues}><select className="field-input" value={values.paymentIndicator} onChange={(event) => setValue("paymentIndicator", event.target.value)}><option value="0">Pagamento à vista</option><option value="1">Pagamento a prazo</option></select></Field><Field label="Descrição" paths={["payment.description"]} issues={issues}><input className="field-input" value={values.paymentDescription} onChange={(event) => setValue("paymentDescription", event.target.value)} /></Field><Field label="Valor" paths={["payment.value"]} issues={issues}><input className="field-input" inputMode="decimal" value={values.paymentValue} onChange={(event) => setValue("paymentValue", event.target.value)} /></Field></div></TabSection>;
+  </Field><Field label="Origem do código do item (cProd)" paths={["document.product_code_source"]} issues={issues}><select className="field-input" value={values.productCodeSource} onChange={(event) => setValue("productCodeSource", event.target.value as EditorState["productCodeSource"])}><option value="duimp">Código do Produto da DUIMP (padrão)</option><option value="part_number">Código interno do Catálogo (partnumber)</option></select><p className="mt-2 text-xs text-muted-foreground">Itens editados manualmente não são substituídos. Sem partnumber único com até 60 caracteres, o código da DUIMP permanece.</p></Field><Field label="Identificação do exportador (dest/idEstrangeiro)" paths={["document.foreign_id_mode"]} issues={issues}><select className="field-input" value={values.foreignIdMode} onChange={(event) => { const mode = event.target.value as EditorState["foreignIdMode"]; setValue("foreignIdMode", mode); setValue("supplierForeignId", mode === "zero_placeholder" ? "00.000.000/0000-00" : values.supplierSourceForeignId); }}><option value="source">Identificação consultada (padrão)</option><option value="zero_placeholder">00.000.000/0000-00</option></select><p className="mt-2 text-xs text-muted-foreground">Não modifica o CNPJ do adquirente na DI.</p></Field><Field label="Natureza da operação" paths={["document.operation_nature"]} issues={issues} wide><input className="field-input" value={values.operationNature} onChange={(event) => setValue("operationNature", event.target.value)} /></Field><Field label="Indicador de presença" paths={["document.presence_indicator"]} issues={issues}><select className="field-input" value={values.presenceIndicator} onChange={(event) => setValue("presenceIndicator", event.target.value)}><option value="">Não informado</option><option value="0">0 — Não se aplica</option><option value="1">1 — Presencial</option><option value="2">2 — Internet</option><option value="9">9 — Outros</option></select></Field><Field label="Indicador de intermediador" paths={["document.intermediary_indicator"]} issues={issues}><select className="field-input" value={values.intermediaryIndicator} onChange={(event) => setValue("intermediaryIndicator", event.target.value)}><option value="">Não informado</option><option value="0">Sem intermediador</option><option value="1">Com intermediador</option></select></Field></div>
+  <h3 className="mt-8 border-b border-border pb-2 font-semibold">Pagamento</h3>
+  <p className="mt-2 text-sm text-muted-foreground">
+    Use 90 para uma operação sem pagamento, com valor zero. A descrição é exclusiva do código 99 — Outros.
+  </p>
+  <div className="mt-5 grid gap-5 md:grid-cols-2">
+    <Field label="Método (código com 2 dígitos)" paths={["payment.method"]} issues={issues}>
+      <input className="field-input font-mono" maxLength={2} inputMode="numeric" value={values.paymentMethod}
+        onChange={(event) => setValue("paymentMethod", event.target.value.replace(/\D/g, "").slice(0, 2))} placeholder="90" />
+    </Field>
+    <Field label="Indicador" paths={["payment.payment_indicator"]} issues={issues}>
+      <select className="field-input" value={values.paymentIndicator} onChange={(event) => setValue("paymentIndicator", event.target.value)}>
+        <option value="0">Pagamento à vista</option><option value="1">Pagamento a prazo</option>
+      </select>
+    </Field>
+    {values.paymentMethod === "99" ? (
+      <Field label="Descrição do pagamento *" paths={["payment.description"]} issues={issues}>
+        <input className="field-input" value={values.paymentDescription} onChange={(event) => setValue("paymentDescription", event.target.value)} />
+      </Field>
+    ) : null}
+    <Field label="Valor" paths={["payment.value"]} issues={issues}>
+      <input className="field-input" inputMode="decimal" value={values.paymentValue} onChange={(event) => setValue("paymentValue", event.target.value)} placeholder={values.paymentMethod === "90" ? "0,00" : undefined} />
+    </Field>
+  </div>
+  </TabSection>;
 }
 
 function PartiesTab({ values, setValue, issues, issuer, registrationDate, saving }: { values: EditorState; setValue: SetValue; issues: Issue[]; issuer: JsonObject; registrationDate: string; saving: boolean }) {

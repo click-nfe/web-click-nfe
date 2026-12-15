@@ -6,9 +6,12 @@ import useSWR from "swr";
 
 import { useDashboardSession } from "@/components/dashboard/dashboard-session-context";
 import { NfeSectionHeader } from "@/components/dashboard/nfe-section-header";
-import type { NfeDocumentPlan, NfePlannedDocument, NfeSefazStatus } from "@/lib/api/import-process";
+import type { NfeDocumentPlan, NfePlannedDocument, NfeSefazStatus, SefazEnvironment } from "@/lib/api/import-process";
 import { bffErrorMessage, bffFetcher } from "@/lib/bff/client";
-import { authorizedDanfeUrl, authorizedNfeUrl, nfeSefazUrl, reconcileNfe, transmitNfe } from "@/lib/bff/import-process";
+import { authorizedDanfeUrl, authorizedNfeUrl, checkNfeConnection, nfeSefazUrl, reconcileNfe, transmitNfe } from "@/lib/bff/import-process";
+
+const environments = { homologacao: "Homologação", producao: "Produção" };
+type ConnectionResult = { available: boolean; message: string };
 
 function supplierName(document: NfePlannedDocument) {
   return document.foreign_supplier?.name || document.foreign_supplier?.legal_name || document.exporter_code || `NF-e filha ${document.ordinal}`;
@@ -28,9 +31,11 @@ function SefazChild({ document, onChange }: { document: NfePlannedDocument; onCh
   const onChangeRef = useRef(onChange);
   useEffect(() => { onChangeRef.current = onChange; }, [onChange]);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [checks, setChecks] = useState<Partial<Record<SefazEnvironment, ConnectionResult>>>({});
+  const [checking, setChecking] = useState<SefazEnvironment | null>(null);
   const isAdmin = user.role === "admin";
   const status = data?.status ?? "not_signed";
-  const canTransmit = isAdmin && data?.enabled && status === "signed" && !busy && !autoBusy;
+  const canTransmit = isAdmin && data?.enabled && status === "signed" && !busy && !autoBusy && !checking;
   const pending = ["submission_pending", "submitted", "processing"].includes(status);
   const canReconcile = isAdmin && data?.enabled && pending && !busy && !autoBusy;
 
@@ -62,9 +67,28 @@ function SefazChild({ document, onChange }: { document: NfePlannedDocument; onCh
     return () => window.clearTimeout(timer);
   }, [draftId, isAdmin, data?.enabled, pending, busy, autoBusy, mutate, visibilityTick, checkCount]);
 
+  async function testConnection(environment: SefazEnvironment) {
+    if (!draftId || checking || busy || autoBusy) return;
+    setChecking(environment);
+    try {
+      const result = await checkNfeConnection(draftId, environment);
+      const time = new Date().toLocaleTimeString("pt-BR");
+      setChecks((previous) => ({ ...previous, [environment]: {
+        available: result.code === "107",
+        message: `${time} · cStat ${result.code} · ${result.message}`,
+      } }));
+    } catch (cause) {
+      setChecks((previous) => ({ ...previous, [environment]: {
+        available: false, message: bffErrorMessage(cause),
+      } }));
+    } finally {
+      setChecking(null);
+    }
+  }
+
   async function run(action: "transmit" | "reconcile") {
     if (!draft) return;
-    if (action === "transmit" && !window.confirm(`Transmitir a NF-e filha ${document.ordinal}, chave ${draft.access_key}, à SEFAZ de PRODUÇÃO? Esta operação pode autorizar uma nota fiscal real.`)) return;
+    if (action === "transmit" && !window.confirm(`Transmitir a NF-e nº ${draft.number}, série ${draft.series}, à SEFAZ de PRODUÇÃO?\n${supplierName(document)}\nChave: ${draft.access_key}\n\nEsta operação pode autorizar uma nota fiscal real. Confirme que nenhum outro emissor autorizou ou está transmitindo esta operação.`)) return;
     setBusy(true);
     setActionError(null);
     try {
@@ -95,7 +119,29 @@ function SefazChild({ document, onChange }: { document: NfePlannedDocument; onCh
       </div>
       {busy || autoBusy ? <p className="mt-3 flex items-center gap-2 text-sm"><LoaderCircle className="animate-spin" size={16} /> {autoBusy ? "Consultando resultado na SEFAZ..." : "Aguardando retorno..."}</p> : null}
       {pending && checkCount >= 6 && !autoBusy ? <p className="mt-3 text-sm text-amber-800 dark:text-amber-300">Acompanhamento automático pausado. Use Consultar resultado para verificar novamente.</p> : null}
-      {draft?.signed_xml && data?.enabled === false ? <p className="mt-3 text-sm text-amber-800 dark:text-amber-300">Transmissão desabilitada na API. Confira o credenciamento, o certificado e os endpoints antes de habilitar a emissão.</p> : null}
+      {isAdmin && draft?.signed_xml && status === "signed" ? (
+        <section className="mt-4 rounded-xl border border-border p-4">
+          <h4 className="font-semibold">Testar conexão com a SEFAZ</h4>
+          <p className="mt-1 text-sm text-muted-foreground">
+            A Click verifica o XML localmente e consulta o serviço com o certificado A1, sem enviar a nota.
+            O código 107 indica serviço em operação. A NF-e continua aguardando transmissão.
+          </p>
+          <div className="mt-3 grid gap-3 md:grid-cols-2">
+            {(["homologacao", "producao"] as const).map((env) => (
+              <div key={env}>
+                <button type="button" className="button button-secondary" disabled={!!checking || busy || autoBusy}
+                  onClick={() => void testConnection(env)}>
+                  {checking === env ? <LoaderCircle className="animate-spin" size={16} /> : <RefreshCw size={16} />}
+                  Consultar serviço · {environments[env]}
+                </button>
+                <p role="status" className={`mt-2 text-sm ${checks[env]?.available ? "text-emerald-800 dark:text-emerald-300" : "text-destructive"}`}>
+                  {checking === env ? null : checks[env]?.message}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
       {data?.receipt_number ? <p className="mt-3 text-sm">Recibo: <span className="font-mono">{data.receipt_number}</span></p> : null}
       {data?.protocol_number ? <p className="mt-3 text-sm">Protocolo: <span className="font-mono">{data.protocol_number}</span></p> : null}
       {data?.last_response_code && !data.rejection_code ? <p className="mt-3 text-sm">SEFAZ {data.last_response_code}: {data.last_response_message}</p> : null}
@@ -115,7 +161,7 @@ export function NfeChildSefazPanel({ plan, onChange }: { plan: NfeDocumentPlan; 
       <div className="space-y-4 p-5 sm:p-7">
         <p className="flex items-start gap-2 rounded-2xl border border-amber-400/35 bg-amber-500/5 p-4 text-sm text-amber-800 dark:text-amber-300"><AlertTriangle size={18} className="shrink-0" />Cada transmissão pode autorizar uma NF-e real. O painel acompanha o recibo ou a chave automaticamente após o envio e mostra as orientações da SEFAZ. O sistema bloqueia um segundo envio automático.</p>
         {!plan.progress.all_signed ? <p className="text-sm text-muted-foreground">Assine todas as NF-e filhas na etapa 8 antes de iniciar a transmissão.</p> : null}
-        {plan.documents.map((document) => <SefazChild key={document.draft?.id || document.id} document={document} onChange={onChange} />)}
+        {plan.documents.map((document) => <SefazChild key={document.draft?.signed_xml?.id || document.draft?.id || document.id} document={document} onChange={onChange} />)}
         <p className="text-xs text-muted-foreground">Após a autorização, baixe o XML com protocolo e o DANFE em PDF da NF-e filha. A prévia da etapa 8 continua identificada como sem valor fiscal.</p>
       </div>
     </section>
