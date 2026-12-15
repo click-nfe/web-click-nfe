@@ -45,6 +45,24 @@ export function importProcessApiErrorResponse(operation: string, error: unknown)
   ) {
     return NextResponse.json(error.response.data, { status: error.response.status });
   }
+  if (operation === "nfe.sefaz.connection" && axios.isAxiosError(error)) {
+    const status = error.response?.status;
+    const data = error.response?.data;
+    const reference = errorReference(error);
+    if (status === 503 && isObject(data) && data.error === "sefaz_status_unavailable") {
+      return NextResponse.json({
+        error: data.error,
+        message: withReference(String(data.message || "Consulta de disponibilidade da SEFAZ indisponível."), reference),
+        reference,
+      }, { status, headers: { "Cache-Control": "no-store" } });
+    }
+    if (status && status >= 500) {
+      return NextResponse.json({
+        error: "sefaz_connection_failed",
+        message: withReference("A Click não conseguiu consultar a disponibilidade da SEFAZ. Este teste não transmite a NF-e.", reference),
+      }, { status, headers: { "Cache-Control": "no-store" } });
+    }
+  }
   if (
     hasApiStatus(error, 503) &&
     axios.isAxiosError(error) &&
@@ -56,6 +74,14 @@ export function importProcessApiErrorResponse(operation: string, error: unknown)
       ...data,
       message: withReference(String(data.message || "Serviço indisponível."), errorReference(error)),
     }, { status: 503 });
+  }
+  if (operation.startsWith("nfe.sefaz.") && axios.isAxiosError(error) && hasApiStatus(error, 502, 503, 504)) {
+    const message = operation === "nfe.sefaz.transmit"
+      ? "O envio não foi confirmado. Consulte a situação da chave antes de qualquer nova tentativa."
+      : "Não foi possível concluir a operação da SEFAZ. Confira a situação da NF-e.";
+    return NextResponse.json({
+      error: "sefaz_integration_error", message: withReference(message, errorReference(error)),
+    }, { status: error.response?.status });
   }
   if (hasApiStatus(error, 502, 503)) {
     return NextResponse.json(
