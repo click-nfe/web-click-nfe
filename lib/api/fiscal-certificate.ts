@@ -21,6 +21,7 @@ export type FiscalCertificateRecord = {
     | "gcp_cloud_storage";
   status: FiscalCertificateStatus;
   issuer_cnpj: string;
+  certificate_cnpj?: string | null;
   certificate_fingerprint_sha256: string | null;
   certificate_serial_number: string | null;
   subject_name: string | null;

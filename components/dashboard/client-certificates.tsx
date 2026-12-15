@@ -179,11 +179,18 @@ export function ClientCertificates({ clientId }: { clientId: string }) {
                       {certificate.subject_name || "Titular não informado"}
                     </p>
                     <dl className="mt-5 grid gap-x-8 gap-y-4 text-sm sm:grid-cols-2 xl:grid-cols-4">
-                      <div><dt className="text-xs text-muted-foreground">CNPJ</dt><dd className="mt-1 font-medium">{formatCnpj(certificate.issuer_cnpj)}</dd></div>
+                      <div><dt className="text-xs text-muted-foreground">CNPJ do emitente</dt><dd className="mt-1 font-medium">{formatCnpj(certificate.issuer_cnpj)}</dd></div>
                       <div><dt className="text-xs text-muted-foreground">Válido até</dt><dd className="mt-1 font-medium">{formatDate(certificate.valid_until)}</dd></div>
                       <div><dt className="text-xs text-muted-foreground">Armazenamento</dt><dd className="mt-1 font-medium">{storageLabel(certificate.provider)}</dd></div>
                       <div><dt className="text-xs text-muted-foreground">Impressão SHA-256</dt><dd className="mt-1 font-mono text-xs">{certificate.certificate_fingerprint_sha256?.slice(-16) || "Não informada"}</dd></div>
                     </dl>
+                    {certificate.certificate_cnpj && certificate.certificate_cnpj !== certificate.issuer_cnpj ? (
+                      <p className="mt-4 rounded-xl bg-sage-soft p-3 text-sm text-sage-strong">
+                        O A1 pertence a outro estabelecimento da mesma empresa
+                        {" "}(CNPJ {formatCnpj(certificate.certificate_cnpj)}).
+                        A NF-e será emitida pelo CNPJ {formatCnpj(certificate.issuer_cnpj)}.
+                      </p>
+                    ) : null}
                     {certificate.validation_error ? (
                       <p className="mt-4 text-sm text-destructive">{certificate.validation_error}</p>
                     ) : null}
@@ -228,7 +235,7 @@ export function ClientCertificates({ clientId }: { clientId: string }) {
         open={sheetOpen}
         onOpenChange={setSheetOpen}
         title="Adicionar certificado eCNPJ A1"
-        description="O arquivo e a senha são validados antes do armazenamento. A senha nunca retorna pela API."
+        description="Use o e-CNPJ da matriz ou de uma filial com os mesmos 8 primeiros dígitos do CNPJ do emitente. O arquivo e a senha são validados antes do armazenamento."
       >
         <form onSubmit={handleUpload} className="space-y-6 py-7">
           <label className="grid gap-2 text-sm font-semibold">

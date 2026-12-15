@@ -11,6 +11,7 @@ import { NfeSectionHeader } from "@/components/dashboard/nfe-section-header";
 import type { NfeDocumentPlan, NfePlannedDocument } from "@/lib/api/import-process";
 import { bffErrorMessage } from "@/lib/bff/client";
 import { danfePreviewUrl, nfeDraftXmlDownloadUrl, signNfeDraftXml } from "@/lib/bff/import-process";
+import { formatCnpj } from "@/lib/client-display";
 
 function supplierName(document: NfePlannedDocument) {
   return document.foreign_supplier?.name
@@ -110,7 +111,15 @@ export function NfeChildSignPanel({
             Ative o certificado A1 do cliente. <Link className="underline" href={`/dashboard/clientes/${clientId}?section=certificates`} target="_blank">Abrir certificados</Link>
           </p>
         ) : null}
-        {certificate ? <p className="text-xs text-muted-foreground">A1 ativo: CNPJ {certificate.issuer_cnpj} · Validade até {certificate.valid_until ? new Date(certificate.valid_until).toLocaleDateString("pt-BR") : "não informada"}.</p> : null}
+        {certificate ? (
+          <p className="text-xs text-muted-foreground">
+            Emitente: {formatCnpj(certificate.issuer_cnpj)}
+            {certificate.certificate_cnpj && certificate.certificate_cnpj !== certificate.issuer_cnpj
+              ? ` · Titular do A1: ${formatCnpj(certificate.certificate_cnpj)}`
+              : null}
+            {" · A1 ativo até "}{certificate.valid_until ? new Date(certificate.valid_until).toLocaleDateString("pt-BR") : "data não informada"}.
+          </p>
+        ) : null}
 
         {plan.documents.map((document) => {
           const draft = document.draft;
