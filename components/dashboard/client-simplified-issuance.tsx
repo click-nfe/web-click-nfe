@@ -18,7 +18,7 @@ import { fieldDefinitions } from "@/lib/simplified-issuance-fields";
 
 const taxFields: Array<[string, string]> = [
   ["ii_rate", "II %"], ["ipi_rate", "IPI %"], ["pis_rate", "PIS %"],
-  ["cofins_rate", "COFINS %"], ["icms_cst", "ICMS CST"],
+  ["cofins_rate", "COFINS %"], ["icms_cst", "ICMS CST / CSOSN"],
   ["icms_rate", "ICMS %"], ["icms_base_reduction_rate", "Redução da base ICMS %"],
   ["icms_origin", "Origem ICMS"], ["ipi_cst", "IPI CST"], ["pis_cst", "PIS CST"], ["cofins_cst", "COFINS CST"],
   ["icms_deferment_rate", "Diferimento ICMS %"], ["icms_st_base_method", "Modalidade da base ST"],
@@ -60,7 +60,15 @@ export function ClientSimplifiedIssuance({ client, templateId, onClientUpdated }
   }
   function taxChange(index: number, key: string, value: string) {
     const items = [...form.items];
-    items[index] = { ...items[index], tax_configuration: { ...items[index].tax_configuration, [key]: value } };
+    const taxes = { ...items[index].tax_configuration };
+    if (key === "icms_cst") {
+      delete taxes.icms_cst;
+      delete taxes.icms_csosn;
+      if (value.length === 3) key = "icms_csosn";
+    }
+    taxes[key] = value;
+    if (key.startsWith("icms_")) taxes.icms_tax_treatment_confirmed = false;
+    items[index] = { ...items[index], tax_configuration: taxes };
     setEditing({ ...form, items });
   }
 
@@ -108,7 +116,8 @@ export function ClientSimplifiedIssuance({ client, templateId, onClientUpdated }
         await upsertClientFiscalProfile(clientId, payload);
       }
       const payload = { name: (name ?? data?.name ?? "").trim(), description: description ?? data?.description ?? "", config: form };
-      templateId ? await updateSimplifiedTemplate(clientId, templateId, payload) : await createSimplifiedTemplate(clientId, payload);
+      if (templateId) await updateSimplifiedTemplate(clientId, templateId, payload);
+      else await createSimplifiedTemplate(clientId, payload);
       if (importedClient) {
         const patch = Object.fromEntries(Object.entries(importedClient).filter(([key, value]) => key !== "cnpj" && value.trim()).map(([key, value]) => [key, value])) as UpdateClientPayload;
         if (Object.keys(patch).length) onClientUpdated(await updateClient(clientId, patch));
@@ -198,7 +207,7 @@ export function ClientSimplifiedIssuance({ client, templateId, onClientUpdated }
           <label><span className="field-label">Finalidade</span><select className="field-input" value={item.import_purpose} onChange={(e) => itemChange(index, "import_purpose", e.target.value)}>
             <option value="">Revisar no processo</option><option value="resale">Comercialização</option><option value="industrialization">Industrialização</option><option value="fixed_asset">Ativo imobilizado</option><option value="use_consumption">Uso ou consumo</option>
           </select></label>
-          {taxFields.map(([key, label]) => <Field key={key} label={label} value={String(item.tax_configuration[key] ?? "")} onChange={(v) => taxChange(index, key, v)} />)}
+          {taxFields.map(([key, label]) => <Field key={key} label={label} value={String((key === "icms_cst" ? item.tax_configuration.icms_csosn : undefined) ?? item.tax_configuration[key] ?? "")} onChange={(v) => taxChange(index, key, v)} />)}
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={item.tax_configuration.icms_tax_treatment_confirmed === true} onChange={(e) => { const items = [...form.items]; items[index] = { ...item, tax_configuration: { ...item.tax_configuration, icms_tax_treatment_confirmed: e.target.checked } }; setEditing({ ...form, items }); }} />Tratamento do ICMS confirmado pelo responsável fiscal (exige administrador)</label>
         </div>
         <button type="button" className="mt-5 inline-flex items-center gap-2 text-sm text-destructive" onClick={() => setEditing({ ...form, items: form.items.filter((_, i) => i !== index) })}><Trash2 size={15} /> Remover produto</button>

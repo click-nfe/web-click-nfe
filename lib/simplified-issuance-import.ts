@@ -18,9 +18,9 @@ const operationItemHelp = ["Número real do item na DUIMP (nSeqAdic); preencha m
 const productKeys = ["reference", "product_code", "description", "ncm", "cfop", "unit", "import_purpose", "ii_rate", "ipi_rate", "pis_rate", "cofins_rate", "ipi_cst", "pis_cst", "cofins_cst"];
 const icmsKeys = ["reference", "ncm", "icms_origin", "icms_cst", "icms_rate", "icms_base_reduction_rate", "icms_deferment_rate", "icms_st_base_method", "icms_st_mva_rate", "icms_st_base_reduction_rate", "icms_st_rate", "icms_st_retained_base", "icms_st_retained_rate", "icms_st_retained_value", "icms_tax_treatment_confirmed"];
 const productLabels = ["Referência no catálogo", "Código na NF-e", "Descrição do produto", "NCM", "CFOP", "Unidade", "Finalidade", "II %", "IPI %", "PIS %", "COFINS %", "IPI CST", "PIS CST", "COFINS CST"];
-const icmsLabels = ["Referência no catálogo", "NCM", "Origem", "CST", "Alíquota %", "Redução base %", "Diferimento %", "Modalidade base ST", "MVA ST %", "Redução base ST %", "Alíquota ST %", "Base ST retida", "Alíquota ST retida %", "Valor ST retido", "Tratamento confirmado?"];
+const icmsLabels = ["Referência no catálogo", "NCM", "Origem", "CST / CSOSN", "Alíquota %", "Redução base %", "Diferimento %", "Modalidade base ST", "MVA ST %", "Redução base ST %", "Alíquota ST %", "Base ST retida", "Alíquota ST retida %", "Valor ST retido", "Tratamento confirmado?"];
 const productHelp = ["Código da coluna Código do Produto da DUIMP, usado para vincular à captura.", "Opcional: em branco, o cProd inicia com o código da DUIMP. Preencha para usar um código confirmado pelo emitente.", "Descrição do produto no XML; revise o cadastro.", "Oito dígitos, sem pontuação.", "Quatro dígitos da operação de importação.", "Unidade comercial de até seis caracteres.", "Revenda, industrialização, ativo ou uso e consumo.", "Alíquota de II em porcentagem.", "Alíquota de IPI em porcentagem.", "Alíquota de PIS em porcentagem.", "Alíquota de COFINS em porcentagem.", "CST do IPI de dois dígitos.", "CST do PIS de dois dígitos.", "CST da COFINS de dois dígitos."];
-const icmsHelp = ["Mesma referência da aba Produtos.", "Mesmo NCM da aba Produtos.", "Origem da mercadoria, um dígito.", "CST de dois dígitos; confirme com responsável fiscal.", "Alíquota nominal do ICMS em porcentagem.", "Redução da base de cálculo em porcentagem.", "Percentual de diferimento quando aplicável.", "Modalidade 4 ou 6, se houver substituição tributária.", "Margem de valor agregado da ST em porcentagem.", "Redução da base de ST em porcentagem.", "Alíquota da ST em porcentagem.", "Base do ICMS ST retido em reais, se aplicável.", "Alíquota do ICMS ST retido em porcentagem.", "Valor do ICMS ST retido em reais, se aplicável.", "Sim somente após revisão fiscal por administrador; em branco ou Não mantém pendente."];
+const icmsHelp = ["Mesma referência da aba Produtos.", "Mesmo NCM da aba Produtos.", "Origem da mercadoria, um dígito.", "CST de dois dígitos ou CSOSN de três dígitos; confirme com responsável fiscal.", "Alíquota nominal do ICMS em porcentagem.", "Redução da base de cálculo em porcentagem.", "Percentual de diferimento quando aplicável.", "Modalidade 4 ou 6, se houver substituição tributária.", "Margem de valor agregado da ST em porcentagem.", "Redução da base de ST em porcentagem.", "Alíquota da ST em porcentagem.", "Base do ICMS ST retido em reais, se aplicável.", "Alíquota do ICMS ST retido em porcentagem.", "Valor do ICMS ST retido em reais, se aplicável.", "Sim somente após revisão fiscal por administrador; em branco ou Não mantém pendente."];
 
 function structuredRows(rows: Rows, tab: string) {
   if (value(rows[0]?.[0]) !== "Nome do campo" || value(rows[0]?.[1]) !== "Descrição" || value(rows[0]?.[2]) !== "Valor" || value(rows[0]?.[3]) !== "Chave interna — não alterar") throw new Error(`Cabeçalho da aba ${tab} inválido.`);
@@ -133,6 +133,8 @@ export async function importSimplifiedWorkbook(file: File): Promise<ImportedSimp
         if (field === "icms_tax_treatment_confirmed") {
           if (!["sim", "não", "nao"].includes(row[field].toLowerCase())) throw new Error(`Use Sim ou Não para confirmação fiscal de ${row.reference}.`);
           item.tax_configuration[field] = row[field].toLowerCase() === "sim";
+        } else if (field === "icms_cst" && row[field].length === 3) {
+          item.tax_configuration.icms_csosn = row[field];
         } else item.tax_configuration[field] = ["icms_origin", "icms_cst", "icms_st_base_method"].includes(field) ? row[field] : rate(row[field]);
       }
     }
@@ -184,7 +186,7 @@ export async function importSimplifiedWorkbook(file: File): Promise<ImportedSimp
       reference: value(row[0]), product_code: value(row[1]), description: value(row[2]),
       ncm: digits(row[3]), cfop: digits(row[4]), unit: value(row[5]), import_purpose: purpose(value(row[6])),
       tax_configuration: { ii_rate: rate(row[7]), ipi_rate: rate(row[8]), pis_rate: rate(row[9]),
-        cofins_rate: rate(row[10]), icms_cst: value(row[11]), icms_rate: rate(row[12]),
+        cofins_rate: rate(row[10]), [value(row[11]).length === 3 ? "icms_csosn" : "icms_cst"]: value(row[11]), icms_rate: rate(row[12]),
         icms_base_reduction_rate: rate(row[13]), icms_origin: value(row[14]), ipi_cst: value(row[15]),
         pis_cst: value(row[16]), cofins_cst: value(row[17]) },
     })).filter((item) => item.ncm.length === 8 && Boolean(item.description || item.product_code || item.reference));
@@ -274,7 +276,7 @@ export async function downloadSimplifiedWorkbook(prefill?: SimplifiedConfig, ope
   productSheet["!cols"] = productKeys.map((key) => ({ wch: key === "description" ? 52 : key === "product_code" ? 25 : 20 }));
   productSheet["!rows"] = [{}, {}, { hidden: true }];
   utils.book_append_sheet(workbook, productSheet, "Produtos");
-  const icmsRows = [icmsLabels, icmsHelp, icmsKeys, ...(prefill?.items ?? []).map(item => icmsKeys.map(key => key === "reference" || key === "ncm" ? item[key] : key === "icms_tax_treatment_confirmed" ? item.tax_configuration[key] === true ? "Sim" : "Não" : String(item.tax_configuration[key] ?? "")))];
+  const icmsRows = [icmsLabels, icmsHelp, icmsKeys, ...(prefill?.items ?? []).map(item => icmsKeys.map(key => key === "reference" || key === "ncm" ? item[key] : key === "icms_tax_treatment_confirmed" ? item.tax_configuration[key] === true ? "Sim" : "Não" : String((key === "icms_cst" ? item.tax_configuration.icms_csosn : undefined) ?? item.tax_configuration[key] ?? "")))];
   const icmsSheet = utils.aoa_to_sheet(icmsRows);
   icmsSheet["!cols"] = icmsKeys.map(() => ({ wch: 22 }));
   icmsSheet["!rows"] = [{}, {}, { hidden: true }];

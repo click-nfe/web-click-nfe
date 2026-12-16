@@ -13,7 +13,8 @@ export type NcmScopeType = "all" | "prefix" | "exact";
 export type ImportTaxConfiguration = {
   cfop: string;
   icms_origin: string;
-  icms_cst: string;
+  icms_cst?: string;
+  icms_csosn?: string;
   icms_rate?: string;
   icms_gross_up_rate?: string;
   icms_base_reduction_rate?: string;

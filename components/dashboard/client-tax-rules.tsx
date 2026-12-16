@@ -82,6 +82,14 @@ const mismatchLabels: Record<string, string> = {
   ncm_pattern: "NCM fora do escopo",
 };
 
+const csosnLabels: Record<string, string> = {
+  "102": "102 · Tributada sem permissão de crédito",
+  "103": "103 · Isenção por faixa de receita bruta",
+  "300": "300 · Imune",
+  "400": "400 · Não tributada pelo Simples Nacional",
+  "900": "900 · Outros, com ICMS próprio e sem ST ou crédito",
+};
+
 const icmsCstLabels: Record<string, string> = {
   "00": "00 — Tributada integralmente",
   "10": "10 — Tributada com cobrança por ST",
@@ -128,7 +136,7 @@ type RuleFormValues = {
   active: boolean;
   cfop: string;
   icmsOrigin: string;
-  icmsCst: string;
+  icmsCode: string;
   icmsRate: string;
   grossUpRate: string;
   baseReductionRate: string;
@@ -171,20 +179,18 @@ function formValues(
   profile: ClientFiscalProfile | null,
   client: ClientRecord,
 ): RuleFormValues {
+  const clientRegime = client.regime_tributacao;
+  const taxRegime: RuleFormValues["taxRegime"] =
+    rule?.tax_regime ?? profile?.tax_regime ??
+    (clientRegime === "1" || clientRegime === "2" || clientRegime === "3" ? clientRegime : "");
   const configuration = rule?.configuration_json;
+  const needsReview = taxRegime === "1" && !configuration?.icms_csosn;
   return {
     name: rule?.name ?? "",
     issuerState: rule?.issuer_state ?? profile?.state ?? "",
     importPurpose: rule?.import_purpose ?? "resale",
     importModality: rule?.import_modality ?? "",
-    taxRegime:
-      rule?.tax_regime ??
-      profile?.tax_regime ??
-      ((client.regime_tributacao === "1" ||
-      client.regime_tributacao === "2" ||
-      client.regime_tributacao === "3")
-        ? client.regime_tributacao
-        : ""),
+    taxRegime,
     ncmScopeType: rule?.ncm_scope_type ?? "all",
     ncmPatterns: rule?.ncm_patterns.join("\n") ?? "",
     priority: String(rule?.priority ?? 100),
@@ -193,10 +199,12 @@ function formValues(
     active: rule?.active ?? true,
     cfop: String(configuration?.cfop ?? "3102"),
     icmsOrigin: String(configuration?.icms_origin ?? "1"),
-    icmsCst: String(configuration?.icms_cst ?? "90").padStart(2, "0"),
-    icmsRate: String(configuration?.icms_rate ?? ""),
+    icmsCode: taxRegime === "1"
+      ? configuration?.icms_csosn ?? ""
+      : String(configuration?.icms_cst ?? "90").padStart(2, "0"),
+    icmsRate: needsReview ? "" : String(configuration?.icms_rate ?? ""),
     grossUpRate: String(configuration?.icms_gross_up_rate ?? ""),
-    baseReductionRate: String(configuration?.icms_base_reduction_rate ?? ""),
+    baseReductionRate: needsReview ? "" : String(configuration?.icms_base_reduction_rate ?? ""),
     defermentRate: String(configuration?.icms_deferment_rate ?? ""),
     stBaseMethod: configuration?.icms_st_base_method === "6" ? "6" : "4",
     stMvaRate: String(configuration?.icms_st_mva_rate ?? ""),
@@ -205,7 +213,7 @@ function formValues(
     retainedStBase: String(configuration?.icms_st_retained_base ?? ""),
     retainedStRate: String(configuration?.icms_st_retained_rate ?? ""),
     retainedStValue: String(configuration?.icms_st_retained_value ?? ""),
-    taxTreatmentConfirmed: Boolean(
+    taxTreatmentConfirmed: !needsReview && Boolean(
       configuration?.icms_tax_treatment_confirmed,
     ),
   };
@@ -246,7 +254,7 @@ function scopeDescription(rule: ClientImportTaxRule) {
 }
 
 function icmsDescription(configuration: ImportTaxConfiguration) {
-  const parts = [`CST ${configuration.icms_cst}`];
+  const parts = [configuration.icms_csosn ? `CSOSN ${configuration.icms_csosn}` : `CST ${configuration.icms_cst ?? "—"}`];
   if (configuration.icms_gross_up_rate) parts.push(`${configuration.icms_gross_up_rate}% na composição da base`);
   if (configuration.icms_rate) parts.push(`${configuration.icms_rate}% próprio`);
   if (configuration.icms_base_reduction_rate) parts.push(`redução ${configuration.icms_base_reduction_rate}%`);
@@ -279,7 +287,22 @@ function RuleForm({
     field: K,
     value: RuleFormValues[K],
   ) {
-    setValues((current) => ({ ...current, [field]: value }));
+    setValues((current) => {
+      const next = { ...current, [field]: value };
+      if (field === "taxRegime" && (current.taxRegime === "1") !== (value === "1")) {
+        next.icmsCode = value === "1" ? "" : "90";
+        next.grossUpRate = "";
+        next.defermentRate = "";
+      }
+      if (field === "taxRegime" || (field === "icmsCode" && current.taxRegime === "1")) {
+        next.icmsRate = "";
+        next.baseReductionRate = "";
+      }
+      if (field !== "taxTreatmentConfirmed" && (next.taxRegime === "1" || field === "taxRegime")) {
+        next.taxTreatmentConfirmed = false;
+      }
+      return next;
+    });
     setError(null);
   }
 
@@ -310,32 +333,39 @@ function RuleForm({
       return "Capítulos e posições devem possuir entre 2 e 7 dígitos.";
     }
 
-    const ownRateRequired = ["00", "10", "20", "70", "90"].includes(values.icmsCst);
-    const reductionRequired = ["20", "70"].includes(values.icmsCst);
-    const usesSt = ["10", "30", "70"].includes(values.icmsCst);
-    const retainedSt = values.icmsCst === "60";
+    if (values.taxRegime === "1" && !Object.hasOwn(csosnLabels, values.icmsCode)) {
+      return "Selecione o CSOSN informado pela equipe fiscal.";
+    }
+    const ownRateRequired = ["00", "10", "20", "70", "90", "900"].includes(values.icmsCode);
+    const reductionRequired = ["20", "70"].includes(values.icmsCode);
+    const usesSt = ["10", "30", "70"].includes(values.icmsCode);
+    const retainedSt = values.icmsCode === "60";
     const numericValue = (value: string) => Number(optionalRate(value));
     const validRange = (value: string, minimum: number, maximum: number) => {
       if (!value.trim()) return false;
       const parsed = numericValue(value);
       return Number.isFinite(parsed) && parsed >= minimum && parsed <= maximum;
     };
-    if (values.icmsCst === "90" && values.grossUpRate.trim() && !validRange(values.grossUpRate, 0.0001, 99.9999)) {
+    if (values.icmsCode === "90" && values.grossUpRate.trim() && !validRange(values.grossUpRate, 0.0001, 99.9999)) {
       return "A alíquota de composição da base deve ser maior que 0 e menor que 100%.";
+    }
+    if (values.icmsCode === "900" && (!validRange(values.icmsRate, 0.0001, 99.9999)
+      || (values.baseReductionRate && !validRange(values.baseReductionRate, 0, 99.9999)))) {
+      return "CSOSN 900: informe alíquota maior que 0 e menor que 100%. A redução é opcional e deve ser inferior a 100%.";
     }
     if (ownRateRequired && !validRange(values.icmsRate, 0.0001, 100)) {
       return "Informe uma alíquota nominal maior que zero e de até 100%.";
     }
-    if (!ownRateRequired && ["51"].includes(values.icmsCst) && values.icmsRate && !validRange(values.icmsRate, 0, 100)) {
+    if (!ownRateRequired && ["51"].includes(values.icmsCode) && values.icmsRate && !validRange(values.icmsRate, 0, 100)) {
       return "A alíquota nominal deve estar entre 0% e 100%.";
     }
     if (reductionRequired && !validRange(values.baseReductionRate, 0.0001, 100)) {
       return "Para este CST, informe a redução da base de cálculo.";
     }
-    if (values.icmsCst === "51" && values.baseReductionRate && !validRange(values.baseReductionRate, 0, 100)) {
+    if (values.icmsCode === "51" && values.baseReductionRate && !validRange(values.baseReductionRate, 0, 100)) {
       return "A redução da base deve estar entre 0% e 100%.";
     }
-    if (values.icmsCst === "51" && values.defermentRate && !validRange(values.defermentRate, 0, 100)) {
+    if (values.icmsCode === "51" && values.defermentRate && !validRange(values.defermentRate, 0, 100)) {
       return "O diferimento deve estar entre 0% e 100%.";
     }
     if (usesSt) {
@@ -354,7 +384,7 @@ function RuleForm({
     }
     const reduction = Number(optionalRate(values.baseReductionRate) || 0);
     const deferment = Number(optionalRate(values.defermentRate) || 0);
-    if (values.icmsCst === "51" && reduction > 0 && deferment > 0) {
+    if (values.icmsCode === "51" && reduction > 0 && deferment > 0) {
       return "Redução de base e diferimento não podem ser aplicados juntos.";
     }
     if (
@@ -379,24 +409,30 @@ function RuleForm({
       ...(rule?.configuration_json ?? {}),
       cfop: values.cfop,
       icms_origin: values.icmsOrigin,
-      icms_cst: values.icmsCst,
       icms_tax_treatment_confirmed: values.taxTreatmentConfirmed,
     };
-    const ownRate = ["00", "10", "20", "51", "70", "90"].includes(values.icmsCst);
-    const ownReduction = ["20", "51", "70"].includes(values.icmsCst);
-    const usesSt = ["10", "30", "70"].includes(values.icmsCst);
-    const retainedSt = values.icmsCst === "60";
+    if (values.taxRegime === "1") {
+      delete configuration.icms_cst;
+      configuration.icms_csosn = values.icmsCode;
+    } else {
+      delete configuration.icms_csosn;
+      configuration.icms_cst = values.icmsCode;
+    }
+    const ownRate = ["00", "10", "20", "51", "70", "90", "900"].includes(values.icmsCode);
+    const ownReduction = ["20", "51", "70", "900"].includes(values.icmsCode);
+    const usesSt = ["10", "30", "70"].includes(values.icmsCode);
+    const retainedSt = values.icmsCode === "60";
     const rate = optionalRate(values.icmsRate);
     const reduction = optionalRate(values.baseReductionRate);
     const deferment = optionalRate(values.defermentRate);
 
     if (ownRate && rate) configuration.icms_rate = rate;
     else delete configuration.icms_rate;
-    if (values.icmsCst === "90" && values.grossUpRate.trim()) configuration.icms_gross_up_rate = optionalRate(values.grossUpRate);
+    if (values.icmsCode === "90" && values.grossUpRate.trim()) configuration.icms_gross_up_rate = optionalRate(values.grossUpRate);
     else delete configuration.icms_gross_up_rate;
     if (ownReduction && reduction) configuration.icms_base_reduction_rate = reduction;
     else delete configuration.icms_base_reduction_rate;
-    if (values.icmsCst === "51" && deferment) configuration.icms_deferment_rate = deferment;
+    if (values.icmsCode === "51" && deferment) configuration.icms_deferment_rate = deferment;
     else delete configuration.icms_deferment_rate;
     if (usesSt) {
       configuration.icms_st_base_method = values.stBaseMethod;
@@ -454,10 +490,10 @@ function RuleForm({
     }
   }
 
-  const ownRate = ["00", "10", "20", "51", "70", "90"].includes(values.icmsCst);
-  const ownReduction = ["20", "51", "70"].includes(values.icmsCst);
-  const usesSt = ["10", "30", "70"].includes(values.icmsCst);
-  const retainedSt = values.icmsCst === "60";
+  const ownRate = ["00", "10", "20", "51", "70", "90", "900"].includes(values.icmsCode);
+  const ownReduction = ["20", "51", "70", "900"].includes(values.icmsCode);
+  const usesSt = ["10", "30", "70"].includes(values.icmsCode);
+  const retainedSt = values.icmsCode === "60";
 
   return (
     <section className={embedded ? "" : "surface-card overflow-hidden"}>
@@ -515,7 +551,7 @@ function RuleForm({
           <label className="grid gap-2 text-sm font-semibold">
             Regime tributário
             <select className="field-input" value={values.taxRegime} onChange={(event) => setValue("taxRegime", event.target.value as "" | TaxRegime)}>
-              <option value="">Todos os regimes</option>
+              <option value="">Regimes com CST (CRT 2 e 3)</option>
               {Object.entries(regimeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
@@ -566,18 +602,19 @@ function RuleForm({
             </select>
           </label>
           <label className="grid gap-2 text-sm font-semibold">
-            CST do ICMS *
-            <select className="field-input" value={values.icmsCst} onChange={(event) => setValue("icmsCst", event.target.value)}>
-              {Object.entries(icmsCstLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            {values.taxRegime === "1" ? "CSOSN" : "CST do ICMS"} *
+            <select className="field-input" value={values.icmsCode} onChange={(event) => setValue("icmsCode", event.target.value)}>
+              {values.taxRegime === "1" && <option value="">Selecione o CSOSN</option>}
+              {Object.entries(values.taxRegime === "1" ? csosnLabels : icmsCstLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
           {ownRate ? (
             <label className="grid gap-2 text-sm font-semibold">
-              Alíquota nominal (%) {["00", "10", "20", "70", "90"].includes(values.icmsCst) ? "*" : ""}
+              Alíquota nominal (%) {["00", "10", "20", "70", "90", "900"].includes(values.icmsCode) ? "*" : ""}
               <input className="field-input" inputMode="decimal" value={values.icmsRate} onChange={(event) => setValue("icmsRate", event.target.value)} placeholder="12,00" />
             </label>
           ) : null}
-          {values.icmsCst === "90" && (
+          {values.icmsCode === "90" && (
             <label className="grid gap-2 text-sm font-semibold">
               Alíquota para compor a base por dentro (%)
               <input className="field-input" inputMode="decimal" value={values.grossUpRate} onChange={e => setValue("grossUpRate", e.target.value)} placeholder="Usar a alíquota destacada" />
@@ -586,11 +623,11 @@ function RuleForm({
           )}
           {ownReduction ? (
             <label className="grid gap-2 text-sm font-semibold">
-              Redução da base (%) {["20", "70"].includes(values.icmsCst) ? "*" : ""}
+              Redução da base (%) {["20", "70"].includes(values.icmsCode) ? "*" : ""}
               <input className="field-input" inputMode="decimal" value={values.baseReductionRate} onChange={(event) => setValue("baseReductionRate", event.target.value)} placeholder="0,00" />
             </label>
           ) : null}
-          {values.icmsCst === "51" ? (
+          {values.icmsCode === "51" ? (
             <label className="grid gap-2 text-sm font-semibold">
               Diferimento (%)
               <input className="field-input" inputMode="decimal" value={values.defermentRate} onChange={(event) => setValue("defermentRate", event.target.value)} placeholder="0,00" />
@@ -626,7 +663,9 @@ function RuleForm({
             Tratamento fiscal conferido
           </label>
           <p className="rounded-xl bg-muted/60 p-4 text-xs leading-5 text-muted-foreground md:col-span-2 xl:col-span-4">
-            O cálculo utiliza o snapshot desta configuração. Marcar o tratamento como conferido registra que CST, base e alíquota foram revisados antes da autorização fiscal.
+            {values.taxRegime === "1"
+              ? "Confirme o CSOSN e os valores com o responsável fiscal. Sem essa conferência, a assinatura fica bloqueada."
+              : "Marque a conferência depois de revisar o CST, a base e a alíquota."}
           </p>
         </fieldset>
 
@@ -670,15 +709,15 @@ function RuleCard({
             <span className="rounded-full border border-border px-3 py-1.5">{rule.issuer_state}</span>
             <span className="rounded-full border border-border px-3 py-1.5">{purposeLabels[rule.import_purpose]}</span>
             <span className="rounded-full border border-border px-3 py-1.5">{rule.import_modality ? modalityLabels[rule.import_modality] : "Todas as modalidades"}</span>
-            <span className="rounded-full border border-border px-3 py-1.5">{rule.tax_regime ? regimeLabels[rule.tax_regime] : "Todos os regimes"}</span>
+            <span className="rounded-full border border-border px-3 py-1.5">{rule.tax_regime ? regimeLabels[rule.tax_regime] : "Regimes com CST (CRT 2 e 3)"}</span>
             <span className="rounded-full border border-border px-3 py-1.5">Prioridade {rule.priority}</span>
           </div>
           <dl className="mt-5 grid gap-4 text-sm sm:grid-cols-2 xl:grid-cols-5">
             <div><dt className="text-xs text-muted-foreground">Escopo de NCM</dt><dd className="mt-1 font-medium">{scopeDescription(rule)}</dd></div>
             <div><dt className="text-xs text-muted-foreground">CFOP</dt><dd className="mt-1 font-mono font-medium">{configuration.cfop}</dd></div>
-            <div><dt className="text-xs text-muted-foreground">ICMS</dt><dd className="mt-1 font-medium">{icmsDescription(configuration)}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">ICMS</dt><dd className="mt-1 font-medium">{rule.tax_regime === "1" && !configuration.icms_csosn ? "Revisar CSOSN" : icmsDescription(configuration)}</dd></div>
             <div><dt className="text-xs text-muted-foreground">Vigência</dt><dd className="mt-1 font-medium">{formatDate(rule.effective_from) ?? "imediata"} — {formatDate(rule.effective_until) ?? "sem término"}</dd></div>
-            <div><dt className="text-xs text-muted-foreground">Conferência fiscal</dt><dd className="mt-1 font-medium">{configuration.icms_tax_treatment_confirmed ? "Confirmada" : "Pendente"}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">Conferência fiscal</dt><dd className="mt-1 font-medium">{configuration.icms_tax_treatment_confirmed && (rule.tax_regime !== "1" || configuration.icms_csosn) ? "Confirmada" : "Pendente"}</dd></div>
           </dl>
           {rule.has_conflicts ? (
             <p className="mt-4 flex items-start gap-2 text-sm text-destructive"><AlertTriangle className="mt-0.5 shrink-0" size={16} />Esta regra possui o mesmo nível de precedência de outra regra ativa. Use o simulador e ajuste a prioridade.</p>

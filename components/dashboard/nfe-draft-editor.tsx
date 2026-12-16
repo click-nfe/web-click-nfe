@@ -78,6 +78,7 @@ type EditorState = {
   supplierSourceForeignId: string;
   presenceIndicator: string;
   intermediaryIndicator: string;
+  simples: boolean;
   issuerStateRegistration: string;
   supplierLegalName: string;
   supplierForeignId: string;
@@ -183,7 +184,7 @@ function itemForm(item: NfeDraftItem): ItemForm {
     sequenceNumber: text(importPayload.sequence_number),
     manufacturerCode: text(importPayload.manufacturer_code),
     importPayload,
-    icmsCst: text(icms.cst),
+    icmsCst: text(icms.csosn ?? icms.cst),
     icmsBase: text(icms.base),
     icmsRate: text(icms.rate),
     icmsReductionRate: text(icms.reduction_rate),
@@ -216,6 +217,7 @@ function editorState(detail: NfeDraftDetail): EditorState {
     supplierSourceForeignId: text(recipient.foreign_id_from_source ?? recipient.foreign_id),
     presenceIndicator: text(document.presence_indicator),
     intermediaryIndicator: text(document.intermediary_indicator),
+    simples: text(issuer.tax_regime) === "1",
     issuerStateRegistration: text(issuer.state_registration),
     supplierLegalName: text(recipient.legal_name),
     supplierForeignId: text(recipient.foreign_id),
@@ -409,7 +411,7 @@ export function NfeDraftEditor({ processId, draftId }: { processId: string; draf
       focusField(first.field!);
       return;
     }
-    const changedTaxes = values.items.filter((item) => taxSignature(item) !== item.originalTaxSignature);
+    const changedTaxes = values.simples ? [] : values.items.filter((item) => taxSignature(item) !== item.originalTaxSignature);
     if (changedTaxes.length && values.taxReason.trim().length < 10) {
       setActiveTab("taxes");
       setActionError("Informe uma justificativa com pelo menos 10 caracteres para auditar o ajuste tributário.");
@@ -699,6 +701,19 @@ function ItemsTab({ values, setItem, issues }: { values: EditorState; setItem: S
 }
 
 function TaxesTab({ values, setValue, setItem, issues }: { values: EditorState; setValue: SetValue; setItem: SetItem; issues: Issue[] }) {
+  if (values.simples) {
+    return (
+      <TabSection title="Tributos" description="Para alterar o CSOSN ou o cálculo, revise a regra tributária do cliente e recalcule o rascunho.">
+        {values.items.map((item) => (
+          <section key={item.id} className="mt-4 rounded-2xl border border-border p-4">
+            <h3 className="font-semibold">Item {item.itemNumber} · {item.description}</h3>
+            <p className="mt-2">CSOSN: {item.icmsCst.length === 3 ? item.icmsCst : "Pendente de revisão"}</p>
+            {item.icmsCst === "900" && <p>Base: R$ {item.icmsBase} · Alíquota: {item.icmsRate}% · Redução: {item.icmsReductionRate || "0"}%</p>}
+          </section>
+        ))}
+      </TabSection>
+    );
+  }
   return <TabSection title="Tributos" description="Ajustes manuais exigem justificativa e ficam registrados na trilha de auditoria."><Field label="Justificativa do ajuste tributário" paths={["tax_rules"]} issues={issues} wide><textarea className="field-input min-h-24 resize-y" value={values.taxReason} onChange={(event) => setValue("taxReason", event.target.value)} placeholder="Explique a razão da alteração manual (mínimo de 10 caracteres)." /></Field><div className="mt-6 space-y-5">{values.items.map((item, index) => <section key={item.id} className="rounded-2xl border border-border p-4"><h3 className="font-semibold">Item {item.itemNumber} · {item.description}</h3><div className="mt-5 grid gap-5 md:grid-cols-2 lg:grid-cols-3"><p className="text-sm text-muted-foreground lg:col-span-3 md:col-span-2">No ajuste manual, informe a base final do item, já reduzida quando aplicável. O percentual de redução é registrado no XML; alterar apenas esse percentual não recalcula a base. Diferimento é a parcela do imposto adiada.</p><Field label="CST do ICMS" paths={[`items[${index + 1}].tax_payload`, "tax_rules"]} issues={issues}><select className="field-input" value={item.icmsCst} onChange={(event) => setItem(index, { icmsCst: event.target.value })}>{icmsCsts.map((cst) => <option key={cst} value={cst}>{cst}</option>)}</select></Field><Field label="Base final de cálculo do ICMS (R$)" paths={[`items[${index + 1}].tax_payload.icms.base`]} issues={issues}><input className="field-input" inputMode="decimal" value={item.icmsBase} onChange={(event) => setItem(index, { icmsBase: event.target.value })} /></Field><Field label="Alíquota (%)" paths={[`items[${index + 1}].tax_payload.icms.rate`]} issues={issues}><input className="field-input" inputMode="decimal" value={item.icmsRate} onChange={(event) => setItem(index, { icmsRate: event.target.value })} /></Field><Field label="Redução da base (%)" paths={[`items[${index + 1}].tax_payload.icms.reduction_rate`]} issues={issues}><input className="field-input" inputMode="decimal" value={item.icmsReductionRate} onChange={(event) => setItem(index, { icmsReductionRate: event.target.value })} /></Field><Field label="Diferimento (%)" paths={[`items[${index + 1}].tax_payload.icms.deferment_rate`]} issues={issues}><input className="field-input" inputMode="decimal" value={item.icmsDefermentRate} onChange={(event) => setItem(index, { icmsDefermentRate: event.target.value })} /></Field></div></section>)}</div></TabSection>;
 }
 
