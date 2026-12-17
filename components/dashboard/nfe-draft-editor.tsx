@@ -113,6 +113,7 @@ type EditorState = {
   thc: string;
   otherCost: string;
   automaticSummary: boolean;
+  generatedSummary: string;
   fiscalInfo: string;
   complementaryInfo: string;
   legalText: string;
@@ -252,8 +253,13 @@ function editorState(detail: NfeDraftDetail): EditorState {
     thc: text(costs.thc),
     otherCost: text(costs.other),
     automaticSummary: Boolean(additional.automatic_summary),
+    generatedSummary: text(additional.generated_summary),
     fiscalInfo: text(additional.fiscal),
-    complementaryInfo: text(additional.complementary),
+    // null means the automatic summary has no operator notes. Only legacy
+    // drafts without this field need the old combined infCpl as a fallback.
+    complementaryInfo: text("manual_complementary" in additional
+      ? additional.manual_complementary
+      : additional.complementary),
     legalText: text(additional.legal_text),
     taxReason: "",
     items: detail.items.map(itemForm),
@@ -726,7 +732,50 @@ function TransportTab({ values, setValue, issues }: { values: EditorState; setVa
 }
 
 function AdditionalTab({ values, setValue, issues }: { values: EditorState; setValue: SetValue; issues: Issue[] }) {
-  return <TabSection title="Informações complementares" description="Textos fiscais e legais são preservados no rascunho e auditados antes da geração do XML."><label className="flex items-center gap-3 rounded-xl bg-muted/40 p-4 text-sm font-semibold"><input type="checkbox" checked={values.automaticSummary} onChange={(event) => setValue("automaticSummary", event.target.checked)} /> Gerar resumo automático da importação</label><div className="mt-5 space-y-5"><Field label="Informações fiscais" paths={["additional_info.fiscal"]} issues={issues} wide><textarea className="field-input min-h-28 resize-y" value={values.fiscalInfo} onChange={(event) => setValue("fiscalInfo", event.target.value)} /></Field><Field label="Informações complementares" paths={["additional_info.complementary"]} issues={issues} wide><textarea className="field-input min-h-28 resize-y" value={values.complementaryInfo} onChange={(event) => setValue("complementaryInfo", event.target.value)} /></Field><Field label="Fundamentação legal / TTD" paths={["additional_info.legal_text"]} issues={issues} wide><textarea className="field-input min-h-28 resize-y" value={values.legalText} onChange={(event) => setValue("legalText", event.target.value)} /></Field></div></TabSection>;
+  return (
+    <TabSection
+      title="Informações complementares"
+      description="O resumo da importação, as observações e a fundamentação legal compõem o texto complementar da NF-e."
+    >
+      <div className="space-y-5">
+        <div className="rounded-xl bg-muted/40 p-4">
+          <label className="flex items-center gap-3 text-sm font-semibold">
+            <input
+              type="checkbox"
+              checked={values.automaticSummary}
+              onChange={(event) => setValue("automaticSummary", event.target.checked)}
+            />
+            Gerar resumo automático da importação
+          </label>
+          {values.automaticSummary ? (
+            <div className="mt-3 space-y-2 text-sm">
+              {values.generatedSummary ? (
+                <>
+                  <p className="font-semibold">Resumo do último salvamento</p>
+                  <p className="break-words leading-relaxed">{values.generatedSummary}</p>
+                </>
+              ) : null}
+              <p className="text-muted-foreground">Ao salvar, a Click atualiza o resumo com os valores da nota.</p>
+            </div>
+          ) : null}
+        </div>
+        <Field label="Informações fiscais" paths={["additional_info.fiscal"]} issues={issues} wide>
+          <textarea className="field-input min-h-28 resize-y" value={values.fiscalInfo} onChange={(event) => setValue("fiscalInfo", event.target.value)} />
+        </Field>
+        <Field
+          label={values.automaticSummary && values.generatedSummary ? "Observações adicionais" : "Informações complementares"}
+          paths={["additional_info.complementary"]}
+          issues={issues}
+          wide
+        >
+          <textarea className="field-input min-h-28 resize-y" value={values.complementaryInfo} onChange={(event) => setValue("complementaryInfo", event.target.value)} />
+        </Field>
+        <Field label="Fundamentação legal / TTD" paths={["additional_info.legal_text"]} issues={issues} wide>
+          <textarea className="field-input min-h-28 resize-y" value={values.legalText} onChange={(event) => setValue("legalText", event.target.value)} />
+        </Field>
+      </div>
+    </TabSection>
+  );
 }
 
 function ValidationTab({ detail, issues }: { detail: NfeDraftDetail; issues: Issue[] }) {
