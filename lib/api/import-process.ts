@@ -450,6 +450,7 @@ export type NfeDraftItem = {
   duimp_item_number: string | null;
   product_code: string | null;
   description: string;
+  product_text?: { description: string; additional_info: string | null };
   ncm: string;
   cfop: string;
   cest?: string | null;

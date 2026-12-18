@@ -25,6 +25,7 @@ import type {
 } from "@/lib/api/import-process";
 import { bffErrorMessage, bffFetcher } from "@/lib/bff/client";
 import { decimalInput, integerInput } from "@/lib/decimal-input";
+import { productText, productTextError } from "@/lib/nfe-product-text";
 import {
   adjustNfeDraftItemTax,
   nfeDraftUrl,
@@ -45,6 +46,7 @@ type ItemForm = {
   partNumber: string;
   partNumbers: string[];
   description: string;
+  additionalInfo: string;
   ncm: string;
   cfop: string;
   cest: string;
@@ -167,7 +169,8 @@ function itemForm(item: NfeDraftItem): ItemForm {
     catalogProductCode: text(importPayload.catalog_product_code),
     partNumber: text(importPayload.part_number ?? importPayload.catalog_internal_code),
     partNumbers: Array.isArray(importPayload.part_numbers) ? importPayload.part_numbers.filter((code): code is string => typeof code === "string") : [],
-    description: text(item.description),
+    description: item.product_text?.description ?? text(item.description),
+    additionalInfo: text(item.product_text ? item.product_text.additional_info : importPayload.additional_info),
     ncm: text(item.ncm),
     cfop: text(item.cfop),
     cest: text(item.cest),
@@ -308,7 +311,10 @@ function formIssues(values: EditorState): Issue[] {
   for (const [i, item] of values.items.entries()) {
     const prefix = `items[${i + 1}].`;
     length(prefix + "product_code", "Código do item", item.productCode, 1, 60);
-    length(prefix + "description", "Descrição", item.description, 1, 120);
+    for (const [field, value] of [["description", item.description], ["additional_info", item.additionalInfo]] as const) {
+      const message = productTextError(value, field);
+      if (message) errors.push({ field: prefix + field, severity: "error", message });
+    }
     length(prefix + "commercial_unit", "Unidade comercial", item.commercialUnit, 1, 6);
     length(prefix + "taxable_unit", "Unidade tributável", item.taxableUnit, 1, 6);
   }
@@ -527,7 +533,7 @@ export function NfeDraftEditor({ processId, draftId }: { processId: string; draf
         const initial = itemForm(original);
         const itemPayload: UpdateNfeDraftItemPayload = {
           ...(item.productCode.trim() ? { product_code: item.productCode.trim() } : {}),
-          description: item.description.trim(),
+          description: productText(item.description),
           ncm: item.ncm.replace(/\D/g, ""),
           cfop: item.cfop.replace(/\D/g, ""),
           cest: nullable(item.cest),
@@ -559,8 +565,10 @@ export function NfeDraftEditor({ processId, draftId }: { processId: string; draf
             delete itemPayload[key as keyof UpdateNfeDraftItemPayload];
           }
         }
-        if (item.sequenceNumber !== initial.sequenceNumber || item.manufacturerCode !== initial.manufacturerCode) {
+        if (item.additionalInfo !== initial.additionalInfo ||
+            item.sequenceNumber !== initial.sequenceNumber || item.manufacturerCode !== initial.manufacturerCode) {
           itemPayload.import_payload = {
+            ...(item.additionalInfo !== initial.additionalInfo ? { additional_info: productText(item.additionalInfo) || null } : {}),
             ...(item.sequenceNumber !== initial.sequenceNumber ? { sequence_number: nullable(item.sequenceNumber) } : {}),
             ...(item.manufacturerCode !== initial.manufacturerCode ? { manufacturer_code: nullable(item.manufacturerCode) } : {}),
           };
@@ -703,7 +711,60 @@ function PartiesTab({ values, setValue, issues, issuer, registrationDate, saving
 }
 
 function ItemsTab({ values, setItem, issues }: { values: EditorState; setItem: SetItem; issues: Issue[] }) {
-  return <TabSection title="Itens da nota" description="Revise os dados comerciais. Os totais serão recalculados pela API."><p className="mb-5 rounded-xl border border-amber-400/30 bg-amber-500/5 p-3 text-sm text-amber-900 dark:text-amber-200">O código inicial de cada item vem da coluna “Código do Produto” da DUIMP. Confira-o com o cadastro do emitente e edite o cProd se necessário.</p><div className="space-y-5">{values.items.map((item, index) => <details key={item.id} open={values.items.length === 1} className="rounded-2xl border border-border p-4"><summary className="cursor-pointer font-semibold">Item {item.itemNumber} · {item.description || "Sem descrição"}</summary><div className="mt-5 grid gap-5 border-t border-border pt-5 md:grid-cols-2"><Field label="Código na NF-e (cProd)" paths={[`items[${index + 1}].product_code`]} issues={issues}><input className="field-input" maxLength={60} value={item.productCode} onChange={(event) => setItem(index, { productCode: event.target.value })} />{item.importPayload.product_code_source === "generated_sequence" && <p className="mt-2 text-xs text-amber-900 dark:text-amber-200">A DUIMP não informou o código do produto para esta linha. Confira e edite o código provisório.</p>}{item.catalogProductCode && <p className="mt-2 text-xs text-muted-foreground">Código do Produto na DUIMP: {item.catalogProductCode}. Pode ser diferente após a edição do cProd.</p>}{(item.partNumber || item.partNumbers.length > 1) && <p className="mt-2 text-xs text-muted-foreground">Partnumber (Catálogo): {item.partNumbers.length > 1 ? item.partNumbers.join(" · ") : item.partNumber}. Mantido separado do cProd.</p>}</Field><Field label="Descrição" paths={[`items[${index + 1}].description`]} issues={issues} wide><input className="field-input" value={item.description} onChange={(event) => setItem(index, { description: event.target.value })} /></Field><Field label="NCM" paths={[`items[${index + 1}].ncm`]} issues={issues}><input className="field-input font-mono" inputMode="numeric" maxLength={8} value={item.ncm} onChange={(event) => setItem(index, { ncm: event.target.value.replace(/\D/g, "").slice(0, 8) })} /></Field><Field label="CFOP" paths={[`items[${index + 1}].cfop`]} issues={issues}><input className="field-input font-mono" inputMode="numeric" maxLength={4} value={item.cfop} onChange={(event) => setItem(index, { cfop: event.target.value.replace(/\D/g, "").slice(0, 4) })} /></Field><Field label="CEST" paths={[`items[${index + 1}].cest`]} issues={issues}><input className="field-input font-mono" value={item.cest} onChange={(event) => setItem(index, { cest: event.target.value })} /></Field><Field label="Unidade comercial" paths={[`items[${index + 1}].commercial_unit`]} issues={issues}><input className="field-input" value={item.commercialUnit} onChange={(event) => setItem(index, { commercialUnit: event.target.value })} /></Field><Field label="Quantidade comercial" paths={[`items[${index + 1}].commercial_quantity`]} issues={issues}><input className="field-input" inputMode="decimal" value={item.commercialQuantity} onChange={(event) => setItem(index, { commercialQuantity: event.target.value })} /></Field><Field label="Valor unitário comercial" paths={[`items[${index + 1}].commercial_unit_value`]} issues={issues}><input className="field-input" inputMode="decimal" value={item.commercialUnitValue} onChange={(event) => setItem(index, { commercialUnitValue: event.target.value })} /></Field><Field label="Unidade tributável" paths={[`items[${index + 1}].taxable_unit`]} issues={issues}><input className="field-input" value={item.taxableUnit} onChange={(event) => setItem(index, { taxableUnit: event.target.value })} /></Field><Field label="Quantidade tributável" paths={[`items[${index + 1}].taxable_quantity`]} issues={issues}><input className="field-input" inputMode="decimal" value={item.taxableQuantity} onChange={(event) => setItem(index, { taxableQuantity: event.target.value })} /></Field><Field label="Valor unitário tributável" paths={[`items[${index + 1}].taxable_unit_value`]} issues={issues}><input className="field-input" inputMode="decimal" value={item.taxableUnitValue} onChange={(event) => setItem(index, { taxableUnitValue: event.target.value })} /></Field><Field label="Valor do produto" paths={[`items[${index + 1}].product_value`]} issues={issues}><input className="field-input" inputMode="decimal" value={item.productValue} onChange={(event) => setItem(index, { productValue: event.target.value })} /></Field></div></details>)}</div></TabSection>;
+  return (
+    <TabSection title="Itens da nota" description="Abra o item para editar o código, a descrição e o complemento que aparecem no XML e no DANFE.">
+      <div className="space-y-5">
+        {values.items.map((item, index) => {
+          const prefix = `items[${index + 1}].`;
+          const original = text(item.importPayload.additional_info);
+          const description = productText(item.description);
+          const extra = productText(item.additionalInfo);
+          return (
+            <details key={item.id} open={values.items.length === 1} className="rounded-2xl border border-border p-4">
+              <summary className="cursor-pointer break-words font-semibold">
+                Item {item.itemNumber} · {item.productCode} · {item.description || "Sem descrição"}
+              </summary>
+              <div className="mt-5 grid gap-5 border-t border-border pt-5 md:grid-cols-2">
+                <Field label="Código na NF-e (cProd)" paths={[`items[${index + 1}].product_code`]} issues={issues}><input className="field-input" maxLength={60} value={item.productCode} onChange={(event) => setItem(index, { productCode: event.target.value })} />{item.importPayload.product_code_source === "generated_sequence" && <p className="mt-2 text-xs text-amber-900 dark:text-amber-200">A DUIMP não informou o código do produto para esta linha. Confira e edite o código provisório.</p>}{item.catalogProductCode && <p className="mt-2 text-xs text-muted-foreground">Código do Produto na DUIMP: {item.catalogProductCode}. Pode ser diferente após a edição do cProd.</p>}{(item.partNumber || item.partNumbers.length > 1) && <p className="mt-2 text-xs text-muted-foreground">Partnumber (Catálogo): {item.partNumbers.length > 1 ? item.partNumbers.join(" · ") : item.partNumber}. Mantido separado do cProd.</p>}</Field>
+                <Field label="Descrição do produto (xProd) *" paths={[prefix + "description"]} issues={issues} wide>
+                  <textarea className="field-input min-h-20 resize-y py-3" rows={2} value={item.description}
+                    onChange={(event) => setItem(index, { description: event.target.value })} />
+                  <small className="block text-right text-muted-foreground">{Array.from(description).length}/120</small>
+                </Field>
+                <Field label="Complemento do item (infAdProd)" paths={[prefix + "additional_info"]} issues={issues} wide>
+                  <textarea className="field-input min-h-36 resize-y py-3" rows={5} value={item.additionalInfo}
+                    placeholder="Opcional. Informe apenas os detalhes que complementam a descrição."
+                    onChange={(event) => setItem(index, { additionalInfo: event.target.value })} />
+                  <span className="flex justify-between gap-4 text-xs text-muted-foreground">
+                    <span>Deixe em branco para omitir o complemento deste item.</span>
+                    <span>{Array.from(extra).length}/500</span>
+                  </span>
+                  {original.length === 500 && !item.importPayload.separate_product_text &&
+                    <span className="mt-2 block text-xs text-amber-800 dark:text-amber-300">
+                      O texto importado atingiu o limite de 500 caracteres. Confira se o final ficou completo.
+                    </span>}
+                </Field>
+                {(description !== item.description.trim() || extra !== item.additionalInfo.trim()) &&
+                  <p className="rounded-xl bg-muted/50 p-3 text-sm md:col-span-2">
+                    <strong>Texto após a conversão para a NF-e:</strong> {description} {extra}
+                  </p>}
+                <Field label="NCM" paths={[`items[${index + 1}].ncm`]} issues={issues}><input className="field-input font-mono" inputMode="numeric" maxLength={8} value={item.ncm} onChange={(event) => setItem(index, { ncm: event.target.value.replace(/\D/g, "").slice(0, 8) })} /></Field>
+                <Field label="CFOP" paths={[`items[${index + 1}].cfop`]} issues={issues}><input className="field-input font-mono" inputMode="numeric" maxLength={4} value={item.cfop} onChange={(event) => setItem(index, { cfop: event.target.value.replace(/\D/g, "").slice(0, 4) })} /></Field>
+                <Field label="CEST" paths={[`items[${index + 1}].cest`]} issues={issues}><input className="field-input font-mono" value={item.cest} onChange={(event) => setItem(index, { cest: event.target.value })} /></Field>
+                <Field label="Unidade comercial" paths={[`items[${index + 1}].commercial_unit`]} issues={issues}><input className="field-input" value={item.commercialUnit} onChange={(event) => setItem(index, { commercialUnit: event.target.value })} /></Field>
+                <Field label="Quantidade comercial" paths={[`items[${index + 1}].commercial_quantity`]} issues={issues}><input className="field-input" inputMode="decimal" value={item.commercialQuantity} onChange={(event) => setItem(index, { commercialQuantity: event.target.value })} /></Field>
+                <Field label="Valor unitário comercial" paths={[`items[${index + 1}].commercial_unit_value`]} issues={issues}><input className="field-input" inputMode="decimal" value={item.commercialUnitValue} onChange={(event) => setItem(index, { commercialUnitValue: event.target.value })} /></Field>
+                <Field label="Unidade tributável" paths={[`items[${index + 1}].taxable_unit`]} issues={issues}><input className="field-input" value={item.taxableUnit} onChange={(event) => setItem(index, { taxableUnit: event.target.value })} /></Field>
+                <Field label="Quantidade tributável" paths={[`items[${index + 1}].taxable_quantity`]} issues={issues}><input className="field-input" inputMode="decimal" value={item.taxableQuantity} onChange={(event) => setItem(index, { taxableQuantity: event.target.value })} /></Field>
+                <Field label="Valor unitário tributável" paths={[`items[${index + 1}].taxable_unit_value`]} issues={issues}><input className="field-input" inputMode="decimal" value={item.taxableUnitValue} onChange={(event) => setItem(index, { taxableUnitValue: event.target.value })} /></Field>
+                <Field label="Valor do produto" paths={[`items[${index + 1}].product_value`]} issues={issues}><input className="field-input" inputMode="decimal" value={item.productValue} onChange={(event) => setItem(index, { productValue: event.target.value })} /></Field>
+              </div>
+            </details>
+          );
+        })}
+      </div>
+    </TabSection>
+  );
 }
 
 function TaxesTab({ values, setValue, setItem, issues }: { values: EditorState; setValue: SetValue; setItem: SetItem; issues: Issue[] }) {
