@@ -4,6 +4,7 @@ import { routes } from "@/lib/api/routes";
 export type Organization = {
   id: string;
   nome: string;
+  logo_url?: string | null;
   slug: string;
   cnpj: string | null;
   email: string | null;
