@@ -13,9 +13,9 @@ const presentations = {
   unknown: { label: "Disponibilidade não confirmada", dot: "bg-amber-500", text: "text-amber-700 dark:text-amber-300" },
 } as const;
 
-export function usePortalUnicoAvailability() {
+export function usePortalUnicoAvailability(enabled = true) {
   return useSWR<PortalUnicoAvailability>(
-    routes.bff.organization.portalUnicoAvailability,
+    enabled ? routes.bff.organization.portalUnicoAvailability : null,
     bffFetcher,
     { refreshInterval: 120_000, dedupingInterval: 30_000 },
   );

@@ -517,6 +517,7 @@ export type UpdateNfeDraftPayload = {
   };
   transport?: {
     freight_mode?: string;
+    carrier_id?: string;
     carrier?: {
       tax_id?: string | null;
       name?: string | null;
@@ -1034,7 +1035,11 @@ export async function downloadAuthorizedDanfe(token: string, draftId: string) {
 }
 
 
-export async function assignDraftNumber(token: string, id: string, payload: { series: string; number: number }) {
+export async function assignDraftNumber(token: string, id: string, payload: {
+  series: string; number: number;
+  replace?: { series: string; number: number; updated_at: string | null };
+  confirmed?: boolean;
+}) {
   return (await apiClient.put<{ draft_id: string; series: string; number: number }>(
     routes.backend.importProcess.draftNumber(id), payload, bearerConfig(token),
   )).data;

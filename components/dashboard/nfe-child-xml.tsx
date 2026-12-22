@@ -3,6 +3,7 @@
 import { AlertTriangle, CheckCircle2, Download, FileCode2, Hash, LoaderCircle, ShieldAlert } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import useSWR from "swr";
+import { xmlIsFresh } from "@/lib/nfe-file-stage";
 import { nextDraftNumber } from "@/lib/draft-number";
 import { Sheet } from "@/components/ui/sheet";
 import { NfeSectionHeader } from "@/components/dashboard/nfe-section-header";
@@ -30,13 +31,7 @@ function supplierName(document: NfePlannedDocument) {
 }
 
 export function xmlIsCurrent(document: NfePlannedDocument) {
-  const draft = document.draft;
-  const xml = draft?.latest_xml;
-  if (!draft || !xml) return false;
-  if (draft.signed_xml?.version_number === xml.version_number && draft.signed_xml.xsd_valid === true) return true;
-  const editedAt = Date.parse(draft.updated_at ?? "");
-  const generatedAt = Date.parse(xml.generated_at ?? "");
-  return !Number.isFinite(editedAt) || (Number.isFinite(generatedAt) && editedAt <= generatedAt);
+  return document.draft ? xmlIsFresh(document.draft) : false;
 }
 
 export function NfeChildXmlPanel({
@@ -88,7 +83,7 @@ export function NfeChildXmlPanel({
   return (
     <section id="xmls-nfe" data-unlocked={allDraftsReady} className="surface-card mt-6 scroll-mt-56 lg:scroll-mt-40">
       <NfeSectionHeader step={7} title="Chaves e XMLs das NF-e filhas" summary={allUnnumbered ? "XMLs de trabalho sem numeração" : `${plan.progress.xsd_valid_count} XML(s) válidos no XSD`} actions={
-        allUnnumbered ? (
+        plan.progress.all_signed ? null : allUnnumbered ? (
           <div className="flex flex-wrap gap-2">
             <a className="button button-primary" href={unnumberedChildXmlBundleUrl(processId, snapshotId)}><Download size={16} /> Baixar XMLs de trabalho atualizados (.zip)</a>
             {canNumber ? <button type="button" className="button button-secondary" disabled={generating} onClick={generate}>
@@ -200,26 +195,40 @@ export function NfeChildXmlPanel({
   );
 }
 
-function DraftNumberSheet({ document, sequences, onClose, onSaved }: {
+export function DraftNumberSheet({ document, sequences, onClose, onSaved }: {
   document: NfePlannedDocument;
   sequences: NfeNumberSequence[];
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
   const draft = document.draft!;
+  const [original] = useState(draft);
   const [series, setSeries] = useState(draft.series);
   const [typed, setTyped] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const number = typed ?? String(nextDraftNumber(sequences, series) ?? "");
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError("");
+    if (draft.id !== original.id || draft.updated_at !== original.updated_at || draft.number !== original.number) {
+      setError("A nota foi alterada. Feche este painel e confira os dados atuais.");
+      return;
+    }
+    if (draft.number && !confirm) {
+      setTyped(number);
+      setConfirm(true);
+      return;
+    }
     setSaving(true);
     try {
-      await assignDraftNumber(draft.id, series, Number(number));
+      await assignDraftNumber(draft.id, series, Number(number), draft.number ? {
+        number: draft.number, series: draft.series, updated_at: draft.updated_at,
+      } : undefined);
       await onSaved();
     } catch (cause) {
+      setConfirm(false);
       setError(bffErrorMessage(cause));
     } finally {
       setSaving(false);
@@ -228,6 +237,10 @@ function DraftNumberSheet({ document, sequences, onClose, onSaved }: {
   return <Sheet open onOpenChange={open => { if (!open && !saving) onClose(); }}
     title={`Numeração da NF-e filha ${document.ordinal}`} description={supplierName(document)}>
     <form onSubmit={submit} className="mt-6 space-y-4">
+      {draft.number && (
+        <p className="rounded-xl bg-muted p-4 text-sm">Reserva atual: série {draft.series} · nº {draft.number}</p>
+      )}
+      <fieldset className="space-y-4" disabled={confirm || saving}>
       <label className="block">Número dessa nota
         <input className="field-input mt-1" value={number} onChange={e => setTyped(e.target.value)}
           inputMode="numeric" pattern="0*[1-9][0-9]{0,8}" maxLength={9} required />
@@ -236,9 +249,25 @@ function DraftNumberSheet({ document, sequences, onClose, onSaved }: {
         <input className="field-input mt-1" value={series} onChange={e => { setSeries(e.target.value); setTyped(null); }}
           inputMode="numeric" pattern="[0-9]{1,3}" maxLength={3} required />
       </label>
+      </fieldset>
+      {confirm && <div role="alert" className="space-y-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm">
+        <p className="font-semibold">Substituir por série {Number(series)}, nº {Number(number)}?</p>
+        <p>A Click arquivará o rascunho e os arquivos anteriores. A reserva antiga não será liberada. Confira com o fiscal se é necessário revisar a numeração anterior.</p>
+        <p>O novo rascunho preserva os itens e tributos. Confira a etapa 6 e gere o XML e a prévia da DANFE na etapa 7. Assine novamente na etapa 8.</p>
+        <label className="flex items-start gap-2 pt-2 font-medium">
+          <input className="mt-1 accent-primary" type="checkbox" required />
+          Confirmei a disponibilidade nos demais emissores e que não há outra emissão nem envio pendente para esta nota.
+        </label>
+      </div>}
       <p className="text-sm text-muted-foreground">Confira se esse número está livre nos outros emissores. Ao salvar, ele ficará reservado para esta nota.</p>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      <button type="submit" disabled={saving} className="button button-primary">{saving ? "Reservando..." : "Reservar número"}</button>
+      <div className="flex flex-wrap gap-2">
+        {confirm && <button type="button" className="button button-secondary" disabled={saving} onClick={() => setConfirm(false)}>Revisar</button>}
+        <button type="submit" disabled={saving || (draft.number === Number(number) && Number(draft.series) === Number(series))}
+          className="button button-primary">
+          {saving ? "Reservando..." : confirm ? "Confirmar troca" : draft.number ? "Revisar troca" : "Reservar número"}
+        </button>
+      </div>
     </form>
   </Sheet>;
 }

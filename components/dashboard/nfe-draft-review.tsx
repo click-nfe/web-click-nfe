@@ -189,6 +189,7 @@ export function NfeDraftReviewPanel({
       </section>
 
       <NfeChildXmlPanel
+        key={plan.documents.map(doc => doc.draft?.id).join(":")}
         clientId={clientId}
         processId={processId}
         snapshotId={snapshotId}

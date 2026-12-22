@@ -18,7 +18,7 @@ import {
   useClientIssuanceReadiness,
 } from "@/components/dashboard/client-issuance-readiness";
 import { NfeContextReview } from "@/components/dashboard/nfe-context-review";
-import { PortalUnicoAvailabilityNotice, usePortalUnicoAvailability } from "@/components/dashboard/portal-unico-availability";
+import { PortalUnicoAvailabilityBadge, PortalUnicoAvailabilityNotice, usePortalUnicoAvailability } from "@/components/dashboard/portal-unico-availability";
 import { DuimpCaptureDetails } from "@/components/dashboard/duimp-capture-details";
 import { NfeDocumentPlanPanel } from "@/components/dashboard/nfe-document-plan";
 import { NfeRoadmap } from "@/components/dashboard/nfe-roadmap";
@@ -56,7 +56,7 @@ export function NfeIssuanceProcess({ processId }: { processId: string }) {
   const clientRequest = useSWR<ClientRecord>(clientId ? routes.bff.client.detail(clientId) : null, bffFetcher);
   const readiness = useClientIssuanceReadiness(clientId);
   const sequencesRequest = useSWR<NfeNumberSequence[]>(clientId ? routes.bff.client.nfeNumberSequences(clientId) : null, bffFetcher);
-  const { data: portalAvailability } = usePortalUnicoAvailability();
+  const { data: portalAvailability } = usePortalUnicoAvailability(Boolean(workflowRequest.data && !workflowRequest.data.latest_snapshot));
   const portalUnavailable = portalAvailability?.state === "unavailable";
   const [sequenceSheetOpen, setSequenceSheetOpen] = useState(false);
   const [duimpNumber, setDuimpNumber] = useState("");
@@ -120,7 +120,7 @@ export function NfeIssuanceProcess({ processId }: { processId: string }) {
   }
 
   return (
-    <>
+    <div className="pt-14 lg:pt-0 lg:pr-60">
       <Link href="/dashboard/processos" className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
         <ArrowLeft size={16} /> Voltar para processos
       </Link>
@@ -136,8 +136,18 @@ export function NfeIssuanceProcess({ processId }: { processId: string }) {
         <p className="text-sm text-muted-foreground">Atualizado em {formatProcessDate(process.updated_at)}</p>
       </header>
 
-      <NfeRoadmap />
-      <div id="nfe-process-content" className="lg:pr-56">
+      <NfeRoadmap
+        client={client?.nome_resumido || client?.razao_social}
+        cnpj={client ? formatCnpj(client.cnpj) : undefined}
+        duimp={workflow.latest_snapshot?.duimp_number || process.duimp_number}
+        processId={processId}
+        snapshotId={workflow.prerequisites.item_classification_ready && workflow.next_action !== "create_document_plan" ? workflow.latest_snapshot?.id : undefined}
+        sequences={sequencesRequest.data ?? []}
+        activeSequence={readiness.activeSequence}
+        configure={() => setSequenceSheetOpen(true)}
+        onRefresh={() => Promise.all([sequencesRequest.mutate(), workflowRequest.mutate(), readiness.refresh()])}
+      />
+      <div id="nfe-process-content">
 
         <section id="nfe-cliente" className="surface-card mt-8 scroll-mt-56 lg:scroll-mt-40">
           <NfeSectionHeader step={1} title="Cliente e configuração" summary={client?.nome_resumido || client?.razao_social || "Perfil fiscal do emitente"} />
@@ -152,7 +162,7 @@ export function NfeIssuanceProcess({ processId }: { processId: string }) {
         </section>
 
       <section id="nfe-duimp" data-unlocked={canFetch || hasSnapshot} className="surface-card mt-6 scroll-mt-56 lg:scroll-mt-40">
-        <NfeSectionHeader step={2} title="Capturar dados da DUIMP" summary={workflow.latest_snapshot?.duimp_number || "Portal Único"} />
+        <NfeSectionHeader step={2} title="Capturar dados da DUIMP" summary={workflow.latest_snapshot ? workflow.latest_snapshot.duimp_number : <PortalUnicoAvailabilityBadge />} />
 
         {hasSnapshot && workflow.latest_snapshot ? (
           <div className="p-6 sm:p-8">
@@ -245,6 +255,6 @@ export function NfeIssuanceProcess({ processId }: { processId: string }) {
           }}
         />
       ) : null}
-    </>
+    </div>
   );
 }
