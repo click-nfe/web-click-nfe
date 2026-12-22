@@ -11,8 +11,6 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { FormEvent, useState } from "react";
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
 import useSWR from "swr";
 
 import { useDashboardSession } from "@/components/dashboard/dashboard-session-context";
@@ -68,7 +66,7 @@ function storageLabel(value: string | null) {
 
 export function OrganizationSettings() {
   const { user, organization } = useDashboardSession();
-  const canManage = user.role.toLowerCase() === "admin";
+  const canManage = user.access_tags.includes("admin");
   const [sheetOpen, setSheetOpen] = useState(false);
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
@@ -151,9 +149,7 @@ export function OrganizationSettings() {
   return (
     <>
       <div>
-        <Link href="/dashboard/configuracoes" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft size={16} /> Configurações</Link>
-        <p className="eyebrow">Organização</p>
-        <h1 className="font-display mt-3 text-4xl font-semibold tracking-[-0.04em]">
+        <h1 className="font-display text-4xl font-semibold tracking-[-0.04em]">
           Portal Único
         </h1>
         <p className="mt-2 max-w-3xl text-muted-foreground">

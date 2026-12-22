@@ -18,6 +18,9 @@ export async function PATCH(request: NextRequest) {
   if (!token) return NextResponse.json({ message: "Sessão não encontrada." }, { status: 401 });
   const body: unknown = await request.json().catch(() => null);
   if (!body || typeof body !== "object" || Array.isArray(body)) return NextResponse.json({ message: "Dados inválidos." }, { status: 400 });
+  if (Object.keys(body).some((key) => !["nome", "telefone", "logo_url"].includes(key))) {
+    return NextResponse.json({ message: "Altere apenas nome, telefone e imagem da empresa." }, { status: 400 });
+  }
   const payload = body as OrganizationUpdate;
   try { return NextResponse.json(await updateCurrentOrganization(token, payload)); }
   catch (error) { return organizationApiErrorResponse("organization.update", error); }

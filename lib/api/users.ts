@@ -1,16 +1,16 @@
 import { apiClient, bearerConfig } from "@/lib/api/server-client";
 import { routes } from "@/lib/api/routes";
 
-export type AccessTag = "clientes" | "processos" | "emissao" | "configuracoes";
+export type AccessTag = "clientes" | "processos" | "emissao" | "configuracoes" | "admin";
 export const accessTagLabels: Record<AccessTag, string> = {
-  clientes: "Clientes", processos: "Processos", emissao: "Emissão", configuracoes: "Configurações",
+  clientes: "Clientes", processos: "Processos", emissao: "Emissão", configuracoes: "Configurações", admin: "Admin",
 };
 export type ManagedUser = {
-  id: string; nome: string; email: string; role: string; setor: string | null;
+  id: string; nome: string; email: string; setor: string | null;
   ativo: boolean; access_tags: AccessTag[];
 };
 export type UserPayload = {
-  nome: string; email: string; role: string; setor: string | null;
+  nome: string; email: string; setor: string | null;
   ativo: boolean; access_tags: AccessTag[]; password?: string;
 };
 export async function listUsers(token: string) {

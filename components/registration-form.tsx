@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import { PasswordField } from "@/components/password-field";
+import { cnpjCharacters, formatCnpj, isValidCnpj } from "@/lib/client-display";
 import { routes } from "@/lib/api/routes";
 import { bffClient } from "@/lib/bff/client";
 
@@ -61,6 +62,8 @@ export function RegistrationForm() {
   const router = useRouter();
   const [step, setStep] = useState(0);
   const [company, setCompany] = useState("");
+  const [cnpj, setCnpj] = useState("");
+  const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -88,11 +91,15 @@ export function RegistrationForm() {
     if (loading) return;
     if (step === 0) {
       if (!company.trim()) return setError("Informe o nome da organização.");
+      if (!isValidCnpj(cnpj)) return setError("Informe um CNPJ válido.");
       return goTo(1);
     }
     if (step === 1) {
       if (!name.trim()) return setError("Informe o nome do administrador.");
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) return setError("Informe um e-mail válido.");
+      if (phone.trim() && (!/^\+?[0-9 ().-]+$/.test(phone.trim()) || !/^\d{10,15}$/.test(phone.replace(/\D/g, "")))) {
+        return setError("Informe um telefone com DDD ou deixe o campo em branco.");
+      }
       return goTo(2);
     }
     if (!password.trim() || password.length < 16) return setError("Crie uma senha com pelo menos 16 caracteres.");
@@ -103,6 +110,8 @@ export function RegistrationForm() {
     try {
       await bffClient.post(routes.bff.auth.register, {
         organization_name: company.trim(),
+        cnpj: cnpjCharacters(cnpj),
+        telefone: phone.trim() || null,
         name: name.trim(),
         email: email.trim(),
         password,
@@ -116,8 +125,8 @@ export function RegistrationForm() {
       const data = axios.isAxiosError<{ error?: string; code?: string }>(requestError)
         ? requestError.response?.data : null;
       const message = data?.error ?? "Não foi possível concluir o cadastro. Tente novamente.";
-      if (data?.code === "organization_name_in_use") return goTo(0, message);
-      if (data?.code === "email_in_use") return goTo(1, message);
+      if (data?.code === "organization_name_in_use" || data?.code === "cnpj_in_use" || data?.code === "invalid_cnpj") return goTo(0, message);
+      if (data?.code === "email_in_use" || data?.code === "invalid_phone") return goTo(1, message);
       setError(message);
     }
   }
@@ -128,11 +137,19 @@ export function RegistrationForm() {
       <fieldset key={step} disabled={loading} className="min-w-0 space-y-5">
         <legend className="sr-only">{steps[step]?.label}</legend>
         {step === 0 && (
-          <div>
-            <label htmlFor="organization_name" className="field-label">Nome da organização</label>
-            <input id="organization_name" name="organization_name" required maxLength={255} autoComplete="organization"
-              value={company} onChange={(event) => setCompany(event.target.value)} className="field-input" placeholder="Nome da sua empresa" />
-          </div>
+          <>
+            <div>
+              <label htmlFor="organization_name" className="field-label">Nome da organização</label>
+              <input id="organization_name" name="organization_name" required maxLength={255} autoComplete="organization"
+                value={company} onChange={(event) => setCompany(event.target.value)} className="field-input" placeholder="Nome da sua empresa" />
+            </div>
+            <div>
+              <label htmlFor="cnpj" className="field-label">CNPJ</label>
+              <input id="cnpj" name="cnpj" required maxLength={18} autoCapitalize="characters" spellCheck={false}
+                value={cnpj} onChange={(event) => setCnpj(formatCnpj(event.target.value))}
+                className="field-input" placeholder="00.000.000/0000-00" />
+            </div>
+          </>
         )}
         {step === 1 && (
           <>
@@ -145,6 +162,11 @@ export function RegistrationForm() {
               <label htmlFor="email" className="field-label">E-mail de acesso</label>
               <input id="email" name="email" type="email" required maxLength={255} autoComplete="email"
                 value={email} onChange={(event) => setEmail(event.target.value)} className="field-input" placeholder="voce@empresa.com.br" />
+            </div>
+            <div>
+              <label htmlFor="telefone" className="field-label">Telefone <span className="font-normal text-muted-foreground">(opcional)</span></label>
+              <input id="telefone" name="telefone" type="tel" maxLength={64} autoComplete="tel"
+                value={phone} onChange={(event) => setPhone(event.target.value)} className="field-input" placeholder="(00) 00000-0000" />
             </div>
           </>
         )}

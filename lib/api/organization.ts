@@ -59,7 +59,7 @@ export async function getCurrentOrganization(accessToken: string) {
   return response.data.organization;
 }
 
-export type OrganizationUpdate = Pick<Organization, "nome" | "cnpj" | "email" | "telefone">;
+export type OrganizationUpdate = Pick<Organization, "nome" | "telefone" | "logo_url">;
 
 export async function updateCurrentOrganization(accessToken: string, payload: OrganizationUpdate) {
   const response = await apiClient.patch<{ organization: Organization }>(

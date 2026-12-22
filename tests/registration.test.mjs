@@ -18,7 +18,7 @@ function signup(organization_name) {
   return POST(new Request("http://localhost/api/auth/register", {
     method: "POST",
     body: JSON.stringify({
-      organization_name, name: "Ana", email: "ana@example.org", password: "teste-de-cadastro",
+      organization_name, cnpj: "00000000000191", telefone: "(41) 99999-1234", name: "Ana", email: "ana@example.org", password: "teste-de-cadastro",
       organization_slug: "nao-usar", role: "admin",
     }),
   }));
@@ -42,13 +42,15 @@ test("cadastro deriva o identificador e altera só esse campo se ele já existir
   assert.equal(requests.length, 2);
   assert.equal(requests[0].organization_slug, "agencia-importacao");
   assert.ok(!("role" in requests[0]));
+  assert.equal(requests[0].cnpj, "00000000000191");
+  assert.equal(requests[0].telefone, "(41) 99999-1234");
   const slug = requests[1].organization_slug;
   assert.match(slug, /^agencia-importacao-[a-f0-9]{8}$/);
   assert.deepEqual(requests[1], { ...requests[0], organization_slug: slug });
 });
 
 test("cadastro não repete a criação por conflito de nome, e-mail ou motivo desconhecido", async (t) => {
-  for (const code of ["organization_name_in_use", "email_in_use", "registration_conflict"]) {
+  for (const code of ["organization_name_in_use", "cnpj_in_use", "email_in_use", "registration_conflict"]) {
     const request = t.mock.method(apiClient, "post", async () => { throw conflict(code); });
     const response = await signup("Grupo");
     assert.equal(response.status, 409);

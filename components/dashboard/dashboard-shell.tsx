@@ -10,6 +10,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
@@ -36,12 +37,23 @@ const navItems: NavItem[] = [
   { label: "Configurações", icon: Settings2, href: "/dashboard/configuracoes", tag: "configuracoes" },
 ];
 
-function DashboardNav({ user, onNavigate }: { user: UserIdentity; onNavigate?: () => void }) {
+function DashboardNav({ user, settings = false, onNavigate }: {
+  user: UserIdentity;
+  settings?: boolean;
+  onNavigate?: () => void;
+}) {
   const pathname = usePathname();
 
+  const items = navItems.filter(({ tag }) => {
+    if ((tag === "configuracoes") !== settings) return false;
+    return !tag || user.access_tags.includes("admin") || user.access_tags.includes(tag) ||
+      (tag === "processos" && user.access_tags.includes("emissao"));
+  });
+  if (!items.length) return null;
+
   return (
-    <nav className="space-y-1" aria-label="Dashboard">
-      {navItems.filter((item) => user.role === "admin" || !item.tag || user.access_tags?.includes(item.tag) || (item.tag === "processos" && user.access_tags?.includes("emissao"))).map(({ label, icon: Icon, href }) => {
+    <nav className={settings ? "mb-4" : "space-y-1"} aria-label={settings ? "Configurações" : "Dashboard"}>
+      {items.map(({ label, icon: Icon, href }) => {
         const active = href
           ? href === "/dashboard"
             ? pathname === href
@@ -99,8 +111,10 @@ export function DashboardShell({
 
         <div className="mt-8 rounded-xl bg-sage-soft p-3">
           <div className="flex items-center gap-3">
-            <span className="grid size-9 place-items-center rounded-lg bg-primary text-primary-foreground">
-              <Building2 size={17} />
+            <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-lg bg-primary text-primary-foreground">
+              {organization.logo_url
+                ? <Image src={organization.logo_url} alt="" width={40} height={40} unoptimized className="size-full bg-white object-contain" />
+                : <Building2 size={17} />}
             </span>
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold">{organization.nome}</p>
@@ -114,6 +128,7 @@ export function DashboardShell({
         </div>
 
         <div className="mt-auto border-t border-border pt-4">
+          <DashboardNav user={user} settings />
           <div className="mb-3 px-3">
             <p className="truncate text-sm font-medium">{user.nome}</p>
             <p className="truncate text-xs text-muted-foreground">{user.email}</p>
@@ -156,6 +171,7 @@ export function DashboardShell({
           <div className="fixed inset-x-0 top-20 z-20 border-b border-border bg-card p-5 shadow-xl lg:hidden">
             <DashboardNav user={user} onNavigate={() => setMobileMenuOpen(false)} />
             <div className="mt-5 border-t border-border pt-4">
+              <DashboardNav user={user} settings onNavigate={() => setMobileMenuOpen(false)} />
               <p className="px-3 text-sm font-medium">{user.nome}</p>
               <p className="mb-2 px-3 text-xs text-muted-foreground">{organization.nome}</p>
               <LogoutButton />

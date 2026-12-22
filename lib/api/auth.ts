@@ -34,6 +34,8 @@ export async function login(email: string, password: string) {
 export type Registration = {
   organization_name: string;
   organization_slug: string;
+  cnpj: string;
+  telefone?: string | null;
   name: string;
   email: string;
   password: string;

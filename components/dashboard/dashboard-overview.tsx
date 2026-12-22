@@ -65,7 +65,7 @@ const metrics: Metric[] = [
 
 export function DashboardOverview() {
   const { user } = useDashboardSession();
-  const canSeeProcesses = user.role === "admin" || user.access_tags?.some((tag) => tag === "processos" || tag === "emissao");
+  const canSeeProcesses = user.access_tags.includes("admin") || user.access_tags?.some((tag) => tag === "processos" || tag === "emissao");
   const summary = useSWR<ImportProcessDashboardSummary>(
     canSeeProcesses ? routes.bff.importProcess.dashboardSummary : null,
     bffFetcher,

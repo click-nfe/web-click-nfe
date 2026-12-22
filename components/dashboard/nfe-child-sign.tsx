@@ -36,7 +36,7 @@ export function NfeChildSignPanel({
   const certificate = readiness.activeCertificate;
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const canAdminSign = user.role === "admin";
+  const canAdminSign = user.access_tags.includes("admin");
   const allXmlsReady = plan.documents.length > 0 && plan.documents.every((document) =>
     document.draft?.latest_xml?.xsd_valid === true && xmlIsCurrent(document)
   );

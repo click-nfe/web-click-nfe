@@ -36,7 +36,7 @@ function formatCnpj(value: string) {
 
 export function ImportProcessList() {
   const { user } = useDashboardSession();
-  const canCreate = user.role === "admin" || user.access_tags?.includes("processos");
+  const canCreate = user.access_tags.includes("admin") || user.access_tags?.includes("processos");
   const [draftQuery, setDraftQuery] = useState("");
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<ImportProcessStatus | "">("");
