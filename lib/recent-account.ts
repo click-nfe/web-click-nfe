@@ -10,7 +10,9 @@ export type RecentAccount = {
 const key = "click-nfe:recent-account";
 
 function safeLogo(value: unknown) {
-  if (typeof value !== "string" || value.length > 2048) return;
+  if (typeof value !== "string" || value.length > 256_000) return;
+  if (/^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(value)) return value;
+  if (value.length > 2048) return;
   if (/^https:\/\/|^\/(?![\\/])/i.test(value)) return value;
 }
 

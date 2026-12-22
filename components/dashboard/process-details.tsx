@@ -11,7 +11,7 @@ import { formatProcessDate, importProcessStatusClass, importProcessStatusLabels 
 
 export function ProcessDetails({ processId }: { processId: string }) {
   const { user } = useDashboardSession();
-  const canEmit = user.role === "admin" || user.access_tags?.includes("emissao");
+  const canEmit = user.access_tags.includes("admin") || user.access_tags?.includes("emissao");
   const { data, error, isLoading, mutate } = useSWR<ImportProcessRecord>(routes.bff.importProcess.detail(processId), bffFetcher);
   return <div className="max-w-4xl">
     <Link href="/dashboard/processos" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft size={16} /> Processos</Link>

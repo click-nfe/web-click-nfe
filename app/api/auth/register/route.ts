@@ -39,13 +39,19 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json({ error: "Preencha os dados do cadastro." }, { status: 400 });
   }
-  const required = ["organization_name", "name", "email", "password"] as const;
+  const required = ["organization_name", "cnpj", "name", "email", "password"] as const;
   if (!values || required.some((key) => typeof values[key] !== "string" || !values[key].trim())) {
     return NextResponse.json({ error: "Preencha todos os campos do cadastro." }, { status: 400 });
   }
 
+  if (values.telefone != null && typeof values.telefone !== "string") {
+    return NextResponse.json({ code: "invalid_phone", error: "Telefone inválido." }, { status: 400 });
+  }
+
   try {
     const result = await register({
+      cnpj: values.cnpj.trim(),
+      telefone: values.telefone?.trim() || null,
       organization_name: values.organization_name.trim(),
       name: values.name.trim(),
       email: values.email.trim(),

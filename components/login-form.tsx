@@ -70,7 +70,7 @@ function AccountIcon({ logo }: { logo?: string }) {
     <span className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-full bg-sage-soft text-sage-strong">
       {logo && !failed ? (
         <Image src={logo} unoptimized alt="" width={48} height={48} referrerPolicy="no-referrer"
-          className="size-full object-cover" onError={() => setFailed(true)} />
+          className="size-full bg-white object-contain" onError={() => setFailed(true)} />
       ) : <UserRound size={22} aria-hidden />}
     </span>
   );

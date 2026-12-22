@@ -33,7 +33,7 @@ function SefazChild({ document, onChange }: { document: NfePlannedDocument; onCh
   const [actionError, setActionError] = useState<string | null>(null);
   const [checks, setChecks] = useState<Partial<Record<SefazEnvironment, ConnectionResult>>>({});
   const [checking, setChecking] = useState<SefazEnvironment | null>(null);
-  const isAdmin = user.role === "admin";
+  const isAdmin = user.access_tags.includes("admin");
   const status = data?.status ?? "not_signed";
   const canTransmit = isAdmin && data?.enabled && status === "signed" && !busy && !autoBusy && !checking;
   const pending = ["submission_pending", "submitted", "processing"].includes(status);

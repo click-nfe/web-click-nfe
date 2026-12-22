@@ -109,7 +109,7 @@ function NfeNumberSequenceForm({
           </div>
         </div>
 
-        {user.role !== "admin" ? (
+        {!user.access_tags.includes("admin") ? (
           <div className="rounded-2xl border border-destructive/20 bg-destructive/5 p-4 text-sm text-destructive">
             Apenas administradores podem configurar a sequência fiscal.
           </div>
@@ -145,7 +145,7 @@ function NfeNumberSequenceForm({
 
         <div className="flex justify-end gap-3 border-t border-border pt-5">
           <button type="button" className="button button-secondary" onClick={onCancel}>Cancelar</button>
-          <button type="submit" className="button button-primary" disabled={saving || user.role !== "admin"}>
+          <button type="submit" className="button button-primary" disabled={saving || !user.access_tags.includes("admin")}>
             {saving ? <LoaderCircle className="animate-spin" size={17} /> : <Save size={17} />}
             {saving ? "Salvando..." : "Salvar sequência"}
           </button>

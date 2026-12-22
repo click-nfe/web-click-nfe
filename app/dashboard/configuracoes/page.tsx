@@ -5,13 +5,13 @@ import Link from "next/link";
 import { useDashboardSession } from "@/components/dashboard/dashboard-session-context";
 
 const cards = [
-  { title: "Organização", description: "Atualize o nome, CNPJ e dados de contato da organização.", href: "/dashboard/configuracoes/organizacao", icon: Building2, admin: true },
+  { title: "Sua empresa", description: "Atualize a imagem, o nome e o telefone da empresa.", href: "/dashboard/configuracoes/organizacao", icon: Building2, admin: true },
   { title: "Usuários e acessos", description: "Cadastre usuários e atribua tags de acesso por módulo.", href: "/dashboard/configuracoes/usuarios", icon: UsersRound, admin: true },
   { title: "Portal Único", description: "Configure credenciais e acompanhe a conexão com o Siscomex.", href: "/dashboard/configuracoes/portal-unico", icon: PlugZap, admin: false },
 ];
 export default function SettingsPage() {
   const { user } = useDashboardSession();
-  const admin = user.role === "admin";
+  const admin = user.access_tags.includes("admin");
   if (!admin && !user.access_tags?.includes("configuracoes")) return <p className="surface-card p-6">Seu usuário não tem acesso às configurações.</p>;
   return <>
     <p className="eyebrow">Painel</p>

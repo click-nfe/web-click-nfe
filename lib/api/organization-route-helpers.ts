@@ -18,7 +18,7 @@ export function organizationApiErrorResponse(operation: string, error: unknown) 
   if (
     axios.isAxiosError(error) &&
     error.response &&
-    [400, 403, 409, 422, 503].includes(error.response.status) &&
+    [400, 403, 409, 413, 422, 503].includes(error.response.status) &&
     isObject(error.response.data)
   ) {
     return NextResponse.json(error.response.data, {
