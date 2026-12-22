@@ -1,80 +1,169 @@
 "use client";
 
 import axios from "axios";
-import { ArrowRight, LoaderCircle } from "lucide-react";
+import { ArrowRight, Building2, Check, LoaderCircle, LockKeyhole, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 
+import { PasswordField } from "@/components/password-field";
 import { routes } from "@/lib/api/routes";
 import { bffClient } from "@/lib/bff/client";
 
+const steps = [
+  { label: "Sua empresa", icon: Building2 },
+  { label: "Administrador", icon: UserRound },
+  { label: "Senha", icon: LockKeyhole },
+];
+
+function RegistrationSteps({ step, onSelect, busy }: {
+  step: number;
+  onSelect: (index: number) => void;
+  busy: boolean;
+}) {
+  return (
+    <ol aria-label="Etapas do cadastro" className="relative mb-9 grid grid-cols-3">
+      {steps.map(({ label, icon: Icon }, index) => {
+        const done = index < step;
+        const current = index === step;
+        return (
+          <li key={label} className="relative" aria-current={current ? "step" : undefined}>
+            {index > 0 && (
+              <span aria-hidden="true" className="absolute top-5 right-1/2 h-0.5 w-full bg-border">
+                <span className={`block h-full origin-left bg-primary transition-transform duration-300 motion-reduce:transition-none ${index <= step ? "scale-x-100" : "scale-x-0"}`} />
+              </span>
+            )}
+            <button
+              type="button"
+              disabled={!done || busy}
+              onClick={() => onSelect(index)}
+              className="group relative z-10 flex w-full flex-col items-center gap-3 rounded-xl enabled:cursor-pointer"
+            >
+              <span className={`grid size-10 place-items-center rounded-full border transition duration-300 motion-reduce:transition-none ${
+                done ? "border-primary bg-primary text-primary-foreground group-hover:scale-105"
+                  : current ? "border-primary bg-primary text-primary-foreground ring-4 ring-primary/15"
+                  : "border-border bg-background text-muted-foreground"
+              }`}>
+                {done ? <Check size={19} strokeWidth={2.6} /> : <Icon size={18} />}
+              </span>
+              <span className={`text-xs sm:text-sm ${done || current ? "font-semibold text-sage-strong" : "text-muted-foreground"}`}>
+                {done && <span className="sr-only">Etapa concluída. Editar: </span>}
+                {label}
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 export function RegistrationForm() {
   const router = useRouter();
+  const [step, setStep] = useState(0);
+  const [company, setCompany] = useState("");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmation, setConfirmation] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const focusNext = useRef(false);
+
+  useEffect(() => {
+    if (focusNext.current) {
+      form.current?.querySelector<HTMLInputElement>("input:not([type=hidden])")?.focus();
+      focusNext.current = false;
+    }
+  }, [step]);
+
+  function goTo(index: number, message: string | null = null) {
+    setError(message);
+    focusNext.current = true;
+    setStep(index);
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError(null);
-    const form = event.currentTarget;
-    const values = Object.fromEntries(new FormData(form)) as Record<string, string>;
-    if (values.password !== values.confirm_password) {
-      setError("As senhas informadas não coincidem.");
-      return;
+    if (loading) return;
+    if (step === 0) {
+      if (!company.trim()) return setError("Informe o nome da organização.");
+      return goTo(1);
     }
+    if (step === 1) {
+      if (!name.trim()) return setError("Informe o nome do administrador.");
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) return setError("Informe um e-mail válido.");
+      return goTo(2);
+    }
+    if (!password.trim() || password.length < 16) return setError("Crie uma senha com pelo menos 16 caracteres.");
+    if (password !== confirmation) return setError("As senhas informadas não coincidem.");
+
     setLoading(true);
+    setError(null);
     try {
       await bffClient.post(routes.bff.auth.register, {
-        organization_name: values.organization_name.trim(),
-        organization_slug: values.organization_slug.trim(),
-        name: values.name.trim(),
-        email: values.email.trim(),
-        password: values.password,
+        organization_name: company.trim(),
+        name: name.trim(),
+        email: email.trim(),
+        password,
       });
-      router.push("/login?registered=1");
+      setPassword("");
+      setConfirmation("");
+      setStep(steps.length);
+      router.replace("/login?registered=1");
     } catch (requestError) {
-      setError(axios.isAxiosError<{ error?: string }>(requestError)
-        ? requestError.response?.data?.error ?? "Não foi possível concluir o cadastro. Tente novamente."
-        : "Não foi possível concluir o cadastro. Tente novamente.");
-    } finally {
       setLoading(false);
+      const data = axios.isAxiosError<{ error?: string; code?: string }>(requestError)
+        ? requestError.response?.data : null;
+      const message = data?.error ?? "Não foi possível concluir o cadastro. Tente novamente.";
+      if (data?.code === "organization_name_in_use") return goTo(0, message);
+      if (data?.code === "email_in_use") return goTo(1, message);
+      setError(message);
     }
   }
 
   return (
-    <form onSubmit={handleSubmit} className="mt-8 grid gap-5 sm:grid-cols-2">
-      <div className="sm:col-span-2">
-        <label htmlFor="organization_name" className="field-label">Nome da organização</label>
-        <input id="organization_name" name="organization_name" required maxLength={255} autoComplete="organization" className="field-input" placeholder="Grupo Casco" />
-      </div>
-      <div className="sm:col-span-2">
-        <label htmlFor="organization_slug" className="field-label">Identificador da organização</label>
-        <input id="organization_slug" name="organization_slug" required maxLength={100} pattern="[a-z0-9]+(-[a-z0-9]+)*" title="Use letras minúsculas, números e hífens" className="field-input" placeholder="casco-group" />
-        <p className="mt-2 text-xs text-muted-foreground">Use letras minúsculas, números e hífens. Esse identificador deve ser único.</p>
-      </div>
-      <div className="sm:col-span-2">
-        <label htmlFor="name" className="field-label">Nome do administrador</label>
-        <input id="name" name="name" required maxLength={255} autoComplete="name" className="field-input" placeholder="Seu nome" />
-      </div>
-      <div className="sm:col-span-2">
-        <label htmlFor="email" className="field-label">E-mail de acesso</label>
-        <input id="email" name="email" type="email" required maxLength={255} autoComplete="email" className="field-input" placeholder="voce@empresa.com.br" />
-      </div>
-      <div>
-        <label htmlFor="password" className="field-label">Senha</label>
-        <input id="password" name="password" type="password" required minLength={16} maxLength={128} autoComplete="new-password" className="field-input" placeholder="Mínimo de 16 caracteres" />
-      </div>
-      <div>
-        <label htmlFor="confirm_password" className="field-label">Confirme a senha</label>
-        <input id="confirm_password" name="confirm_password" type="password" required minLength={16} maxLength={128} autoComplete="new-password" className="field-input" placeholder="Digite a senha novamente" />
-      </div>
-      {error && <p role="alert" className="rounded-xl border border-destructive/25 bg-destructive/8 px-4 py-3 text-sm text-destructive sm:col-span-2">{error}</p>}
-      <div className="sm:col-span-2">
-        <button type="submit" disabled={loading} className="button button-primary min-h-12 w-full sm:w-auto sm:px-7">
-          {loading ? <LoaderCircle size={17} className="animate-spin" /> : <ArrowRight size={17} />}
-          {loading ? "Criando acesso..." : "Cadastrar organização"}
-        </button>
-      </div>
+    <form ref={form} onSubmit={handleSubmit} className="mt-9" aria-busy={loading}>
+      <RegistrationSteps step={step} onSelect={goTo} busy={loading} />
+      <fieldset key={step} disabled={loading} className="min-w-0 space-y-5">
+        <legend className="sr-only">{steps[step]?.label}</legend>
+        {step === 0 && (
+          <div>
+            <label htmlFor="organization_name" className="field-label">Nome da organização</label>
+            <input id="organization_name" name="organization_name" required maxLength={255} autoComplete="organization"
+              value={company} onChange={(event) => setCompany(event.target.value)} className="field-input" placeholder="Nome da sua empresa" />
+          </div>
+        )}
+        {step === 1 && (
+          <>
+            <div>
+              <label htmlFor="name" className="field-label">Nome do administrador</label>
+              <input id="name" name="name" required maxLength={255} autoComplete="name"
+                value={name} onChange={(event) => setName(event.target.value)} className="field-input" placeholder="Seu nome" />
+            </div>
+            <div>
+              <label htmlFor="email" className="field-label">E-mail de acesso</label>
+              <input id="email" name="email" type="email" required maxLength={255} autoComplete="email"
+                value={email} onChange={(event) => setEmail(event.target.value)} className="field-input" placeholder="voce@empresa.com.br" />
+            </div>
+          </>
+        )}
+        {step === 2 && (
+          <>
+            <input type="hidden" name="email" autoComplete="username" value={email} />
+            <PasswordField id="password" name="password" autoComplete="new-password" minLength={16} maxLength={128}
+              placeholder="Mínimo de 16 caracteres" value={password} onChange={(event) => setPassword(event.target.value)} />
+            <PasswordField id="confirm_password" name="confirm_password" label="Confirme a senha" autoComplete="new-password"
+              minLength={16} maxLength={128} placeholder="Digite a senha novamente"
+              value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
+          </>
+        )}
+      </fieldset>
+      {error && <p role="alert" className="mt-4 rounded-xl border border-destructive/25 bg-destructive/8 px-4 py-3 text-sm text-destructive">{error}</p>}
+      <button type="submit" disabled={loading} className="button button-primary mt-6 min-h-12 w-full">
+        {loading ? "Criando acesso..." : step === 2 ? "Criar conta" : "Continuar"}
+        {loading ? <LoaderCircle size={17} className="animate-spin" /> : <ArrowRight size={17} />}
+      </button>
     </form>
   );
 }

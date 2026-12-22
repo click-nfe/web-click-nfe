@@ -7,7 +7,6 @@ import {
   LockKeyhole,
   ScanSearch,
   ShieldCheck,
-  Sparkles,
 } from "lucide-react";
 import Link from "next/link";
 
@@ -45,20 +44,16 @@ const benefits = [
 
 export default function Home() {
   return (
-    <div className="min-h-screen overflow-hidden">
+    <div className="min-h-screen overflow-x-clip">
       <SiteHeader />
 
       <main>
         <section className="relative border-b border-border">
           <div className="hero-grid pointer-events-none absolute inset-0 opacity-65" />
-          <div className="page-shell relative grid min-h-[calc(100vh-5rem)] items-center gap-14 py-20 lg:grid-cols-[1.15fr_0.85fr] lg:py-28">
+          <div className="page-shell relative grid min-h-[calc(100svh-5rem)] items-center gap-14 pt-12 pb-20 lg:grid-cols-[1.15fr_0.85fr] lg:pt-16 lg:pb-24">
             <div className="max-w-3xl">
-              <div className="eyebrow mb-7">
-                <Sparkles size={14} />
-                Fiscal de importação, sem ruído
-              </div>
               <h1 className="font-display text-5xl leading-[0.97] font-semibold tracking-[-0.055em] text-balance sm:text-6xl lg:text-[5.4rem]">
-                Da DUIMP à NF-e, com clareza em cada etapa.
+                Da DUIMP à <span className="whitespace-nowrap">NF-e,</span> com clareza em cada etapa.
               </h1>
               <p className="mt-8 max-w-2xl text-lg leading-8 text-muted-foreground sm:text-xl">
                 O Click NFe organiza sua operação de importação, apoia a conferência fiscal e prepara a emissão com um fluxo simples, seguro e rastreável.
@@ -80,7 +75,7 @@ export default function Home() {
           </div>
         </section>
 
-        <section id="como-funciona" className="page-shell py-24 sm:py-32">
+        <section id="como-funciona" className="page-shell scroll-mt-28 py-24 sm:py-32 lg:scroll-mt-20">
           <div className="grid gap-12 lg:grid-cols-[0.75fr_1.25fr] lg:gap-20">
             <div>
               <p className="eyebrow">Como funciona</p>
@@ -103,7 +98,7 @@ export default function Home() {
           </div>
         </section>
 
-        <section id="beneficios" className="border-y border-border bg-card/55">
+        <section id="beneficios" className="scroll-mt-28 border-y border-border bg-card/55 lg:scroll-mt-20">
           <div className="page-shell grid gap-14 py-24 lg:grid-cols-2 lg:items-center lg:py-32">
             <div className="surface-card relative min-h-[420px] overflow-hidden bg-[linear-gradient(145deg,var(--sage-soft),var(--card)_62%)] p-7 sm:p-10">
               <div className="absolute right-8 top-8 size-40 rounded-full border border-primary/15" />
@@ -132,7 +127,7 @@ export default function Home() {
           </div>
         </section>
 
-        <section id="seguranca" className="page-shell py-24 sm:py-32">
+        <section id="seguranca" className="page-shell scroll-mt-28 py-24 sm:py-32 lg:scroll-mt-20">
           <div className="grid gap-10 lg:grid-cols-[1fr_1.25fr] lg:items-end">
             <div>
               <p className="eyebrow">Segurança desde a base</p>

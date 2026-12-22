@@ -1,9 +1,10 @@
 "use client";
 
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useEffect, type ReactNode } from "react";
 
 import type { UserIdentity } from "@/lib/api/auth";
 import type { Organization } from "@/lib/api/organization";
+import { rememberAccount } from "@/lib/recent-account";
 
 type DashboardSession = {
   user: UserIdentity;
@@ -19,6 +20,10 @@ export function DashboardSessionProvider({
   value: DashboardSession;
   children: ReactNode;
 }) {
+  useEffect(() => {
+    rememberAccount(value.user, value.organization);
+  }, [value.user, value.organization]);
+
   return (
     <DashboardSessionContext.Provider value={value}>
       {children}

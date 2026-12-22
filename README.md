@@ -29,7 +29,9 @@ A aplicação fica disponível em [http://localhost:3000](http://localhost:3000)
 
 O navegador conversa com as rotas `/api/auth/*` do Next.js. Os tokens retornados pela API são armazenados em cookies `HttpOnly`, sem exposição ao JavaScript do cliente. A área `/dashboard` exige uma sessão válida e tenta renovar o token de acesso quando necessário.
 
-O formulário `/cadastro` cria uma organização e o primeiro administrador por `/api/auth/register`, que encaminha o pedido à API Flask. Depois do cadastro, o usuário entra em `/login`. A rota antiga `/demonstracao` redireciona para o novo formulário. Não configure `NEXT_PUBLIC_DEMO_REQUEST_URL`.
+O formulário `/cadastro` reúne empresa, administrador e senha em três etapas. A rota `/api/auth/register` deriva o identificador do nome da empresa e encaminha o cadastro à API Flask. Só em caso de `409 organization_slug_in_use` tenta novamente com um sufixo aleatório (até duas vezes). Nome e e-mail duplicados precisam ser corrigidos no formulário. A rota antiga `/demonstracao` redireciona para o novo formulário. Não configure `NEXT_PUBLIC_DEMO_REQUEST_URL`.
+
+Depois do cadastro, o usuário entra em `/login`. Ao abrir o painel autenticado, o navegador memoriza em `click-nfe:recent-account` o e-mail, o nome da organização e, se disponível, a URL do logo. O atalho “Continuar com” usa o mesmo login por senha. “Esquecer conta” remove o atalho deste navegador.
 
 ## Camada HTTP
 
