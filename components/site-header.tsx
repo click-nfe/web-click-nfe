@@ -1,6 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import useSWR from "swr";
+import { AccountMenu } from "@/components/account-menu";
+import type { UserIdentity } from "@/lib/api/auth";
+import { routes } from "@/lib/api/routes";
+import { bffFetcher } from "@/lib/bff/client";
 import { useEffect, useRef, useState } from "react";
 
 import { Brand } from "@/components/brand";
@@ -13,6 +18,7 @@ const sections = [
 ];
 
 export function SiteHeader() {
+  const { data } = useSWR<{ user: UserIdentity | null }>(routes.bff.auth.me, bffFetcher);
   const header = useRef<HTMLElement>(null);
   const [active, setActive] = useState("");
 
@@ -59,10 +65,12 @@ export function SiteHeader() {
         </nav>
         <div className="flex items-center gap-2">
           <ThemeToggle />
+          {data?.user ? <AccountMenu home user={data.user} /> : <>
           <Link href="/login" className="button button-ghost hidden sm:inline-flex">Entrar</Link>
           <Link href="/cadastro" className="button button-primary px-3 text-xs sm:px-4 sm:text-sm">
             <span className="sm:hidden">Cadastre-se</span><span className="hidden sm:inline">Cadastre-se agora</span>
           </Link>
+          </>}
         </div>
       </div>
     </header>

@@ -8,7 +8,7 @@ import { accessTagLabels, type AccessTag } from "@/lib/api/users";
 const descriptions: Record<AccessTag, string> = {
   clientes: "Permite cadastrar e editar clientes e consultar os dados do importador.",
   processos: "Permite consultar clientes, criar processos de importação e capturar a DUIMP.",
-  emissao: "Permite consultar clientes e processos, preparar a NF-e e validar o XML. Assinar e transmitir exige Admin.",
+  emissao: "Permite consultar clientes e processos, usar transportadoras, preparar a NF-e e validar o XML. Assinar e transmitir exige Admin.",
   configuracoes: "Permite consultar a conexão com o Portal Único. Apenas Admin pode testar e substituir credenciais.",
   admin: "Acesso total à empresa, incluindo gestão de usuários, certificados, assinatura e transmissão de NF-e.",
 };

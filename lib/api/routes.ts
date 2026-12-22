@@ -25,6 +25,7 @@ export const routes = {
       portalUnicoTest: "/organizations/me/integrations/portal-unico/test",
       portalUnicoAvailability: "/organizations/me/integrations/portal-unico/availability",
     },
+    carriers: { list: "/nfe-carriers", detail: (id: string) => `/nfe-carriers/${resourceId(id)}` },
     users: { list: "/users", detail: (id: string) => `/users/user/${resourceId(id)}` },
     client: {
       list: "/clients",
@@ -121,6 +122,7 @@ export const routes = {
   bff: {
     health: "/api/health",
     auth: {
+      me: "/api/auth/me",
       login: "/api/auth/login",
       register: "/api/auth/register",
       refresh: "/api/auth/refresh",
@@ -132,6 +134,7 @@ export const routes = {
       portalUnicoTest: "/api/organization/integrations/portal-unico/test",
       portalUnicoAvailability: "/api/organization/integrations/portal-unico/availability",
     },
+    carriers: { list: "/api/nfe-carriers", detail: (id: string) => `/api/nfe-carriers/${resourceId(id)}` },
     users: { list: "/api/users", detail: (id: string) => `/api/users/${resourceId(id)}` },
     importProcess: {
       list: "/api/import-processes",

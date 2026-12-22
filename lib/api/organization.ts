@@ -5,6 +5,7 @@ export type Organization = {
   id: string;
   nome: string;
   logo_url?: string | null;
+  credits?: { balance: number; plan?: { name: string; nextRecharge?: string | null } | null };
   slug: string;
   cnpj: string | null;
   email: string | null;

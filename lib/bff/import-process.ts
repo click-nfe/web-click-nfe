@@ -268,8 +268,9 @@ export function authorizedDanfeUrl(draftId: string) {
 }
 
 
-export async function assignDraftNumber(id: string, series: string, number: number) {
+export async function assignDraftNumber(id: string, series: string, number: number,
+  replace?: { series: string; number: number; updated_at: string | null }) {
   return (await bffClient.put<{ draft_id: string; series: string; number: number }>(
-    routes.bff.importProcess.draftNumber(id), { series, number },
+    routes.bff.importProcess.draftNumber(id), { series, number, ...(replace && { replace, confirmed: true }) },
   )).data;
 }

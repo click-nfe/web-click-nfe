@@ -1,5 +1,8 @@
 "use client";
 
+import { CarrierPicker } from "@/components/dashboard/carriers";
+import { carrierFields, type Carrier } from "@/lib/carriers";
+
 import {
   AlertTriangle,
   ArrowLeft,
@@ -97,6 +100,7 @@ type EditorState = {
   paymentDescription: string;
   paymentValue: string;
   freightMode: string;
+  carrierId?: string;
   carrierTaxId: string;
   carrierName: string;
   carrierStateRegistration: string;
@@ -394,7 +398,18 @@ export function NfeDraftEditor({ processId, draftId }: { processId: string; draf
   }])) as Record<TabKey, { errors: number; warnings: number }>, [issues]);
 
   function setValue<K extends keyof EditorState>(key: K, value: EditorState[K]) {
-    setValues((current) => current ? { ...current, [key]: value } : current);
+    setValues((current) => current ? { ...current, [key]: value,
+      ...(key.startsWith("carrier") ? { carrierId: undefined } : {}),
+    } : current);
+    setSuccess(null);
+    setServerIssues([]);
+  }
+
+  function selectCarrier(row: Carrier | null) {
+    const fields = row ? carrierFields(row) : {
+      carrierTaxId: "", carrierName: "", carrierAddress: "", carrierCity: "", carrierState: "", carrierStateRegistration: "",
+    };
+    setValues(current => current ? { ...current, ...fields, carrierId: row?.id } : current);
     setSuccess(null);
     setServerIssues([]);
   }
@@ -491,7 +506,8 @@ export function NfeDraftEditor({ processId, draftId }: { processId: string; draf
         },
         transport: {
           freight_mode: values.freightMode,
-          carrier: carrierFilled ? {
+          carrier_id: values.carrierId,
+          carrier: values.carrierId ? undefined : carrierFilled ? {
             tax_id: nullable(values.carrierTaxId),
             name: nullable(values.carrierName),
             state_registration: nullable(values.carrierStateRegistration),
@@ -651,7 +667,7 @@ export function NfeDraftEditor({ processId, draftId }: { processId: string; draf
           {activeTab === "items" ? <ItemsTab values={values} setItem={setItem} issues={issues} /> : null}
           {activeTab === "taxes" ? <TaxesTab values={values} setValue={setValue} setItem={setItem} issues={issues} /> : null}
           {activeTab === "import" ? <ImportTab values={values} setValue={setValue} setItem={setItem} issues={issues} duimp={duimp} /> : null}
-          {activeTab === "transport" ? <TransportTab values={values} setValue={setValue} issues={issues} /> : null}
+          {activeTab === "transport" ? <TransportTab onSelect={selectCarrier} values={values} setValue={setValue} issues={issues} /> : null}
           {activeTab === "additional" ? <AdditionalTab values={values} setValue={setValue} issues={issues} /> : null}
           {activeTab === "validation" ? <ValidationTab detail={request.data} issues={issues} /> : null}
         </div>
@@ -788,8 +804,10 @@ function ImportTab({ values, setValue, setItem, issues, duimp }: { values: Edito
   return <TabSection title="Importação e despesas" description="Dados da DUIMP permanecem visíveis; despesas e identificadores de adição podem ser ajustados."><dl className="grid gap-4 rounded-2xl bg-muted/35 p-4 md:grid-cols-3"><Info label="Número da DUIMP" value={duimp.number} /><Info label="Registro" value={duimp.registration_date} /><Info label="Desembaraço" value={duimp.clearance_date} /><Info label="Local" value={duimp.clearance_location} /><Info label="UF" value={duimp.clearance_state} /><Info label="Via" value={duimp.transport_mode_code} /></dl><h3 className="mt-8 border-b border-border pb-2 font-semibold">Despesas compartilhadas</h3><div className="mt-5 grid gap-5 md:grid-cols-2 lg:grid-cols-5"><MoneyField label="AFRMM" value={values.afrmm} onChange={(value) => setValue("afrmm", value)} paths={["additional_costs.afrmm"]} issues={issues} /><MoneyField label="TUM" value={values.tum} onChange={(value) => setValue("tum", value)} paths={["additional_costs.tum"]} issues={issues} /><MoneyField label="Taxa Siscomex" value={values.siscomexFee} onChange={(value) => setValue("siscomexFee", value)} paths={["additional_costs.siscomex_fee"]} issues={issues} /><MoneyField label="THC" value={values.thc} onChange={(value) => setValue("thc", value)} paths={["additional_costs.thc"]} issues={issues} /><MoneyField label="Outras despesas" value={values.otherCost} onChange={(value) => setValue("otherCost", value)} paths={["additional_costs.other"]} issues={issues} /></div><h3 className="mt-8 border-b border-border pb-2 font-semibold">Itens da DUIMP</h3><p className="mt-2 text-sm text-muted-foreground">O número vem do item da DUIMP. Se estiver ausente, consulte o Portal Único e informe o valor correto; ele não será inferido pela posição do item na nota.</p><div className="mt-5 space-y-4">{values.items.map((item, index) => <div key={item.id} className="grid gap-5 rounded-2xl border border-border p-4 md:grid-cols-3"><p className="font-semibold md:col-span-3">Item {item.itemNumber} · {item.description}</p><Field label="Nº do item na DUIMP (nSeqAdic)" paths={[`items[${index + 1}].import_payload.sequence_number`]} issues={issues}><input className="field-input" inputMode="numeric" maxLength={5} value={item.sequenceNumber} onChange={(event) => setItem(index, { sequenceNumber: event.target.value.replace(/\D/g, "") })} /></Field><Field label="Código do fabricante" paths={[`items[${index + 1}].import_payload.manufacturer_code`]} issues={issues}><input className="field-input" value={item.manufacturerCode} onChange={(event) => setItem(index, { manufacturerCode: event.target.value })} /></Field></div>)}</div></TabSection>;
 }
 
-function TransportTab({ values, setValue, issues }: { values: EditorState; setValue: SetValue; issues: Issue[] }) {
-  return <TabSection title="Transporte e volumes" description="Complete especialmente quantidade, espécie e peso bruto, atualmente sinalizados pelo validador."><div className="grid gap-5 md:grid-cols-2"><Field label="Modalidade do frete" paths={["transport.freight_mode"]} issues={issues}><select className="field-input" value={values.freightMode} onChange={(event) => setValue("freightMode", event.target.value)}><option value="0">0 — Emitente</option><option value="1">1 — Destinatário</option><option value="2">2 — Terceiros</option><option value="3">3 — Próprio emitente</option><option value="4">4 — Próprio destinatário</option><option value="9">9 — Sem frete</option></select></Field><Field label="Transportadora" paths={["transport.carrier"]} issues={issues}><input className="field-input" value={values.carrierName} onChange={(event) => setValue("carrierName", event.target.value)} /></Field><Field label="CNPJ/CPF" paths={["transport.carrier.tax_id"]} issues={issues}><input className="field-input" value={values.carrierTaxId} onChange={(event) => setValue("carrierTaxId", event.target.value)} /></Field><Field label="Inscrição estadual" paths={["transport.carrier.state_registration"]} issues={issues}><input className="field-input" value={values.carrierStateRegistration} onChange={(event) => setValue("carrierStateRegistration", event.target.value)} /></Field><Field label="Endereço" paths={["transport.carrier.address"]} issues={issues}><input className="field-input" value={values.carrierAddress} onChange={(event) => setValue("carrierAddress", event.target.value)} /></Field><Field label="Cidade" paths={["transport.carrier.city_name"]} issues={issues}><input className="field-input" value={values.carrierCity} onChange={(event) => setValue("carrierCity", event.target.value)} /></Field><Field label="UF" paths={["transport.carrier.state"]} issues={issues}><input className="field-input uppercase" maxLength={2} value={values.carrierState} onChange={(event) => setValue("carrierState", event.target.value.slice(0, 2).toUpperCase())} /></Field></div><h3 className="mt-8 border-b border-border pb-2 font-semibold">Volumes</h3><div className="mt-5 grid gap-5 md:grid-cols-2 lg:grid-cols-3"><Field label="Quantidade" paths={["transport.volume", "transport.volume.quantity"]} issues={issues}><input className="field-input" type="number" min="1" value={values.volumeQuantity} onChange={(event) => setValue("volumeQuantity", event.target.value)} /></Field><Field label="Espécie" paths={["transport.volume", "transport.volume.species"]} issues={issues}><input className="field-input" value={values.volumeSpecies} onChange={(event) => setValue("volumeSpecies", event.target.value)} /></Field><Field label="Marca" paths={["transport.volume.brand"]} issues={issues}><input className="field-input" value={values.volumeBrand} onChange={(event) => setValue("volumeBrand", event.target.value)} /></Field><Field label="Numeração" paths={["transport.volume.numbering"]} issues={issues}><input className="field-input" value={values.volumeNumbering} onChange={(event) => setValue("volumeNumbering", event.target.value)} /></Field><Field label="Peso líquido" paths={["transport.volume.net_weight"]} issues={issues}><input className="field-input" inputMode="decimal" value={values.volumeNetWeight} onChange={(event) => setValue("volumeNetWeight", event.target.value)} /></Field><Field label="Peso bruto" paths={["transport.volume", "transport.volume.gross_weight"]} issues={issues}><input className="field-input" inputMode="decimal" value={values.volumeGrossWeight} onChange={(event) => setValue("volumeGrossWeight", event.target.value)} /></Field></div></TabSection>;
+function TransportTab({ values, setValue, issues, onSelect }: { onSelect: (row: Carrier | null) => void; values: EditorState; setValue: SetValue; issues: Issue[] }) {
+  return <TabSection title="Transporte e volumes" description="Complete especialmente quantidade, espécie e peso bruto, atualmente sinalizados pelo validador.">
+    <CarrierPicker values={values} onSelect={onSelect} />
+    <div className="grid gap-5 md:grid-cols-2"><Field label="Modalidade do frete" paths={["transport.freight_mode"]} issues={issues}><select className="field-input" value={values.freightMode} onChange={(event) => setValue("freightMode", event.target.value)}><option value="0">0 — Emitente</option><option value="1">1 — Destinatário</option><option value="2">2 — Terceiros</option><option value="3">3 — Próprio emitente</option><option value="4">4 — Próprio destinatário</option><option value="9">9 — Sem frete</option></select></Field><Field label="Transportadora" paths={["transport.carrier"]} issues={issues}><input className="field-input" value={values.carrierName} onChange={(event) => setValue("carrierName", event.target.value)} /></Field><Field label="CNPJ/CPF" paths={["transport.carrier.tax_id"]} issues={issues}><input className="field-input" value={values.carrierTaxId} onChange={(event) => setValue("carrierTaxId", event.target.value)} /></Field><Field label="Inscrição estadual" paths={["transport.carrier.state_registration"]} issues={issues}><input className="field-input" value={values.carrierStateRegistration} onChange={(event) => setValue("carrierStateRegistration", event.target.value)} /></Field><Field label="Endereço" paths={["transport.carrier.address"]} issues={issues}><input className="field-input" value={values.carrierAddress} onChange={(event) => setValue("carrierAddress", event.target.value)} /></Field><Field label="Cidade" paths={["transport.carrier.city_name"]} issues={issues}><input className="field-input" value={values.carrierCity} onChange={(event) => setValue("carrierCity", event.target.value)} /></Field><Field label="UF" paths={["transport.carrier.state"]} issues={issues}><input className="field-input uppercase" maxLength={2} value={values.carrierState} onChange={(event) => setValue("carrierState", event.target.value.slice(0, 2).toUpperCase())} /></Field></div><h3 className="mt-8 border-b border-border pb-2 font-semibold">Volumes</h3><div className="mt-5 grid gap-5 md:grid-cols-2 lg:grid-cols-3"><Field label="Quantidade" paths={["transport.volume", "transport.volume.quantity"]} issues={issues}><input className="field-input" type="number" min="1" value={values.volumeQuantity} onChange={(event) => setValue("volumeQuantity", event.target.value)} /></Field><Field label="Espécie" paths={["transport.volume", "transport.volume.species"]} issues={issues}><input className="field-input" value={values.volumeSpecies} onChange={(event) => setValue("volumeSpecies", event.target.value)} /></Field><Field label="Marca" paths={["transport.volume.brand"]} issues={issues}><input className="field-input" value={values.volumeBrand} onChange={(event) => setValue("volumeBrand", event.target.value)} /></Field><Field label="Numeração" paths={["transport.volume.numbering"]} issues={issues}><input className="field-input" value={values.volumeNumbering} onChange={(event) => setValue("volumeNumbering", event.target.value)} /></Field><Field label="Peso líquido" paths={["transport.volume.net_weight"]} issues={issues}><input className="field-input" inputMode="decimal" value={values.volumeNetWeight} onChange={(event) => setValue("volumeNetWeight", event.target.value)} /></Field><Field label="Peso bruto" paths={["transport.volume", "transport.volume.gross_weight"]} issues={issues}><input className="field-input" inputMode="decimal" value={values.volumeGrossWeight} onChange={(event) => setValue("volumeGrossWeight", event.target.value)} /></Field></div></TabSection>;
 }
 
 function AdditionalTab({ values, setValue, issues }: { values: EditorState; setValue: SetValue; issues: Issue[] }) {

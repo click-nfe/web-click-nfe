@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronDown, Check } from "lucide-react";
+import { NfeShortcuts, type ShortcutProps } from "@/components/dashboard/nfe-shortcuts";
+import { ChevronDown, Check, PanelRight, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
 const stages = [
@@ -15,7 +16,10 @@ const stages = [
   { id: "transmissao-nfe", title: "SEFAZ" },
 ] as const;
 
-export function NfeRoadmap() {
+export function NfeRoadmap({ client, cnpj, duimp, ...shortcuts }: ShortcutProps & {
+  client?: string | null; cnpj?: string; duimp?: string | null;
+}) {
+  const [details, setDetails] = useState(false);
   const [available, setAvailable] = useState<string[]>(["nfe-cliente"]);
   const [current, setCurrent] = useState("nfe-cliente");
   const [expanded, setExpanded] = useState(false);
@@ -58,10 +62,11 @@ export function NfeRoadmap() {
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     document.getElementById(id)?.scrollIntoView({ behavior: reducedMotion ? "instant" : "smooth", block: "start" });
     setCurrent(id);
+    setDetails(false);
     setExpanded(false);
   }
 
-  const currentStage = stages.find(({ id }) => id === current) ?? stages[0];
+  const latest = stages.find(({ id }) => id === available.at(-1)) ?? stages[0];
   const list = (
     <ol className="space-y-0.5">
       {stages.map(({ id, title }, index) => {
@@ -87,21 +92,62 @@ export function NfeRoadmap() {
     </ol>
   );
 
+  const jump = (
+    <button type="button" onClick={() => goTo(latest.id)} aria-label={`Ir à última etapa liberada: ${latest.title}`}
+      className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-xl text-left text-sm font-semibold outline-offset-4 hover:text-sage-strong">
+      <span className="grid size-7 shrink-0 place-items-center rounded-full bg-primary text-xs text-primary-foreground">{stages.indexOf(latest) + 1}</span>
+      <span className="truncate">{latest.title}</span>
+    </button>
+  );
+  const toggle = (
+    <button type="button" aria-label={expanded ? "Recolher etapas" : "Expandir etapas"} aria-expanded={expanded}
+      aria-controls="nfe-steps" onClick={() => { setExpanded(!expanded); setDetails(false); }}
+      className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full text-muted-foreground hover:bg-muted">
+      <ChevronDown size={17} className={`motion-safe:transition-transform ${expanded ? "rotate-180" : ""}`} />
+    </button>
+  );
+  const transition = "grid motion-safe:transition-[grid-template-rows,opacity] motion-safe:duration-300 ease-in-out";
+  const hidden = "grid-rows-[0fr] opacity-0";
+  const visible = "grid-rows-[1fr] opacity-100";
   return (
-    <>
-      <nav aria-label="Etapas da NF-e" className="fixed right-5 top-28 z-20 hidden w-48 rounded-2xl border border-border bg-card p-4 shadow-lg lg:block">
-        <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Navegar pelo processo</p>
-        {list}
-      </nav>
-      <nav aria-label="Etapas da NF-e" className="fixed inset-x-0 top-20 z-[25] border-b border-border bg-card/95 px-5 py-2 shadow-sm backdrop-blur-xl lg:hidden">
-        <button type="button" className="flex w-full items-center gap-2 text-left" aria-expanded={expanded} aria-controls="nfe-mobile-roadmap" onClick={() => setExpanded((value) => !value)}>
-          <span className="grid size-7 place-items-center rounded-full bg-primary text-xs font-bold text-primary-foreground">{stages.indexOf(currentStage) + 1}</span>
-          <span className="min-w-0 flex-1 truncate text-sm font-semibold">{currentStage.title}</span>
-          <span className="text-xs text-muted-foreground">Etapas</span>
-          <ChevronDown size={16} className={expanded ? "rotate-180" : ""} />
+    <aside aria-label="Resumo da emissão"
+      className="fixed inset-x-0 top-20 z-[25] max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain border-b border-border bg-card px-5 shadow-lg lg:inset-x-auto lg:top-28 lg:right-5 lg:max-h-[calc(100dvh-8rem)] lg:w-60 lg:rounded-2xl lg:border lg:px-4">
+      <nav className="flex items-center gap-2 py-3 lg:hidden" aria-label="Acesso rápido">
+        {jump}{toggle}
+        <button type="button" className="grid size-8 place-items-center rounded-full bg-muted" aria-label="Dados e arquivos da nota"
+          aria-expanded={details} onClick={() => { setDetails(!details); setExpanded(false); }}>
+          {details ? <X size={16} /> : <PanelRight size={16} />}
         </button>
-        {expanded ? <div id="nfe-mobile-roadmap" className="max-h-[60vh] overflow-y-auto border-t border-border pt-3 mt-2">{list}</div> : null}
       </nav>
-    </>
+      <div className={`${transition} ${expanded ? hidden : visible} ${details ? "" : "max-lg:hidden"}`} inert={expanded}>
+        <div className="min-h-0 overflow-hidden">
+          <div className="space-y-3 pb-4 lg:pt-4">
+            <div>
+              <p className="text-xs font-medium text-muted-foreground">Cliente</p>
+              <p className="mt-1 text-sm font-semibold wrap-anywhere">{client || "Carregando…"}</p>
+              <p className="text-xs text-muted-foreground">{cnpj}</p>
+            </div>
+            <div>
+              <p className="text-xs font-medium text-muted-foreground">DUIMP</p>
+              <p className="mt-1 text-sm font-semibold tabular-nums">{duimp || "Aguardando captura"}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+      <nav aria-label="Etapas da NF-e">
+        <div className="hidden items-center gap-1 border-border py-3 lg:flex lg:border-t">
+          {expanded ? <span className="flex-1 text-sm font-semibold">Etapas da NF-e</span> : jump}
+          {toggle}
+        </div>
+        <div id="nfe-steps" className={`${transition} ${expanded ? visible : hidden}`} inert={!expanded}>
+          <div className="min-h-0 overflow-hidden"><div className="px-1 pb-4">{list}</div></div>
+        </div>
+      </nav>
+      <div className={`${transition} ${expanded ? hidden : visible} ${details ? "" : "max-lg:hidden"}`} inert={expanded}>
+        <div className="min-h-0 overflow-hidden">
+          <div className="pb-4"><NfeShortcuts {...shortcuts} /></div>
+        </div>
+      </div>
+    </aside>
   );
 }

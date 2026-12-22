@@ -6,6 +6,7 @@ import {
   LayoutDashboard,
   Menu,
   Settings2,
+  Truck,
   UsersRound,
   X,
   type LucideIcon,
@@ -17,8 +18,8 @@ import { useState, type ReactNode } from "react";
 
 import { Brand } from "@/components/brand";
 import { DashboardSessionProvider } from "@/components/dashboard/dashboard-session-context";
-import { PortalUnicoAvailabilityBadge } from "@/components/dashboard/portal-unico-availability";
-import { LogoutButton } from "@/components/logout-button";
+import { AccountMenu } from "@/components/account-menu";
+import { CreditBadge } from "@/components/dashboard/credit-badge";
 import { ThemeToggle } from "@/components/theme-toggle";
 import type { UserIdentity } from "@/lib/api/auth";
 import type { Organization } from "@/lib/api/organization";
@@ -34,6 +35,7 @@ const navItems: NavItem[] = [
   { label: "Visão geral", icon: LayoutDashboard, href: "/dashboard" },
   { label: "Processos", icon: FileClock, href: "/dashboard/processos", tag: "processos" },
   { label: "Clientes", icon: UsersRound, href: "/dashboard/clientes", tag: "clientes" },
+  { label: "Transportadoras", icon: Truck, href: "/dashboard/transportadoras", tag: "emissao" },
   { label: "Configurações", icon: Settings2, href: "/dashboard/configuracoes", tag: "configuracoes" },
 ];
 
@@ -101,7 +103,7 @@ export function DashboardShell({
   children: ReactNode;
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const firstName = user.nome.trim().split(/\s+/)[0];
+
 
   return (
     <DashboardSessionProvider value={{ user, organization }}>
@@ -129,11 +131,7 @@ export function DashboardShell({
 
         <div className="mt-auto border-t border-border pt-4">
           <DashboardNav user={user} settings />
-          <div className="mb-3 px-3">
-            <p className="truncate text-sm font-medium">{user.nome}</p>
-            <p className="truncate text-xs text-muted-foreground">{user.email}</p>
-          </div>
-          <LogoutButton />
+          <AccountMenu user={user} />
         </div>
         </aside>
 
@@ -156,25 +154,17 @@ export function DashboardShell({
             <p className="text-sm font-semibold">{organization.nome}</p>
           </div>
           <div className="flex items-center gap-2">
-            <PortalUnicoAvailabilityBadge />
+            <CreditBadge credits={organization.credits} />
             <ThemeToggle />
-            <div
-              className="grid size-10 place-items-center rounded-full bg-primary text-sm font-semibold text-primary-foreground"
-              title={firstName}
-            >
-              {firstName.slice(0, 1).toUpperCase()}
-            </div>
           </div>
         </header>
 
         {mobileMenuOpen ? (
-          <div className="fixed inset-x-0 top-20 z-20 border-b border-border bg-card p-5 shadow-xl lg:hidden">
+          <div className="fixed inset-x-0 top-20 z-[35] max-h-[calc(100dvh-5rem)] overflow-y-auto border-b border-border bg-card p-5 shadow-xl lg:hidden">
             <DashboardNav user={user} onNavigate={() => setMobileMenuOpen(false)} />
             <div className="mt-5 border-t border-border pt-4">
               <DashboardNav user={user} settings onNavigate={() => setMobileMenuOpen(false)} />
-              <p className="px-3 text-sm font-medium">{user.nome}</p>
-              <p className="mb-2 px-3 text-xs text-muted-foreground">{organization.nome}</p>
-              <LogoutButton />
+              <AccountMenu user={user} />
             </div>
           </div>
         ) : null}
