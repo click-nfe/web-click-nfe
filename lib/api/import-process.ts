@@ -308,6 +308,8 @@ export type SaveNfeItemClassificationsPayload = {
   }>;
 };
 
+export type InternationalTotals = Partial<Record<"freight" | "insurance", string>>;
+
 export type NfeSharedCosts = {
   afrmm?: string;
   tum?: string;
@@ -595,6 +597,10 @@ export type NfeDocumentPlan = {
   totals: {
     documents_count?: number;
     items_count?: number;
+    cif_value?: string;
+    international_totals?: InternationalTotals;
+    international_allocated?: InternationalTotals;
+    manual_shared_costs?: NfeSharedCosts;
     customs_value?: string;
     shared_costs?: string;
     planned_value?: string;
@@ -643,6 +649,7 @@ export type NfeDocumentPlanState = {
 export type CreateNfeDocumentPlanPayload = {
   duimp_snapshot_id: string;
   additional_costs: NfeSharedCosts;
+  international_totals?: InternationalTotals;
   include_international_costs_in_product: boolean;
 };
 

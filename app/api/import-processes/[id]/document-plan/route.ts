@@ -41,7 +41,18 @@ function parsePayload(value: unknown): CreateNfeDocumentPlanPayload | null {
     additionalCosts[name as (typeof costNames)[number]] = normalized;
   }
 
+  const international: NonNullable<CreateNfeDocumentPlanPayload["international_totals"]> = {};
+  if (value.international_totals !== undefined) {
+    if (!isObject(value.international_totals)) return null;
+    for (const [key, amount] of Object.entries(value.international_totals)) {
+      if (key !== "freight" && key !== "insurance") return null;
+      if (typeof amount !== "string" || !/^\d{1,13}(?:\.\d{1,2})?$/.test(amount)) return null;
+      international[key] = amount;
+    }
+  }
+
   return {
+    ...(Object.keys(international).length ? { international_totals: international } : {}),
     duimp_snapshot_id: value.duimp_snapshot_id.trim(),
     additional_costs: additionalCosts,
     include_international_costs_in_product: value.include_international_costs_in_product ?? true,
@@ -70,7 +81,7 @@ export async function POST(request: NextRequest, context: Context) {
   const payload = parsePayload(await request.json().catch(() => null));
   if (!payload) {
     return NextResponse.json(
-      { error: "invalid_payload", message: "Revise o snapshot e os valores das despesas compartilhadas." },
+      { error: "invalid_payload", message: "Revise a DUIMP, o frete, o seguro e as despesas compartilhadas." },
       { status: 400 },
     );
   }

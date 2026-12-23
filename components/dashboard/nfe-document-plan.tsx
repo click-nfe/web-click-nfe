@@ -17,6 +17,7 @@ import { NfeSectionHeader } from "@/components/dashboard/nfe-section-header";
 import { NfeDraftReviewPanel } from "@/components/dashboard/nfe-draft-review";
 import type { ImportPurpose } from "@/lib/api/client-import-tax-rule";
 import type {
+  InternationalTotals,
   NfeDocumentPlan,
   NfeDocumentPlanState,
   NfePlannedDocument,
@@ -35,6 +36,11 @@ const purposeLabels: Record<ImportPurpose, string> = {
   fixed_asset: "Ativo imobilizado",
   use_consumption: "Uso e consumo",
 };
+
+const internationalFields = [
+  { key: "freight", label: "Frete internacional (R$)" },
+  { key: "insurance", label: "Seguro internacional (R$)" },
+] as const;
 
 const costFields = [
   { key: "afrmm", label: "AFRMM" },
@@ -86,15 +92,26 @@ export function NfeDocumentPlanPanel({
   const { data, error, isLoading, mutate } = useSWR<NfeDocumentPlanState>(url, bffFetcher);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [costs, setCosts] = useState<CostValues>(emptyCosts);
+  const [international, setInternational] = useState<InternationalTotals>({});
   const [includeInternationalCosts, setIncludeInternationalCosts] = useState(true);
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   function openEditor() {
-    // A API devolve os custos já resolvidos, sem distinguir automáticos de
-    // substituições manuais. Manter os campos vazios preserva os automáticos.
-    setCosts(emptyCosts);
-    setIncludeInternationalCosts(data?.plan?.include_international_costs_in_product ?? true);
+    // Earlier plans stored only the resolved expenses. Keep those amounts visible on a rebuild.
+    const previousPlan = data?.plan;
+    const previous = previousPlan?.totals.manual_shared_costs ?? previousPlan?.shared_costs;
+    const values = { ...emptyCosts };
+    for (const { key } of costFields) {
+      values[key] = String(previous?.[key] ?? "").replace(".", ",");
+    }
+    setCosts(values);
+    const totals = previousPlan?.totals.international_totals;
+    setInternational({
+      freight: totals?.freight?.replace(".", ","),
+      insurance: totals?.insurance?.replace(".", ","),
+    });
+    setIncludeInternationalCosts(previousPlan?.include_international_costs_in_product ?? true);
     setActionError(null);
     setSheetOpen(true);
   }
@@ -118,12 +135,28 @@ export function NfeDocumentPlanPanel({
       }
     }
 
+    const internationalTotals: InternationalTotals = {};
+    try {
+      for (const { key, label } of internationalFields) {
+        const value = decimalInput(international[key] ?? "", label, true);
+        if (value === null) continue;
+        if (!/^\d{1,13}(?:\.\d{1,2})?$/.test(value)) {
+          throw new Error(label + ": informe um total em reais com até duas casas decimais.");
+        }
+        internationalTotals[key] = value;
+      }
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Revise os totais do extrato.");
+      return;
+    }
+
     setSaving(true);
     setActionError(null);
     try {
       const plan = await createNfeDocumentPlan(processId, {
         duimp_snapshot_id: snapshotId,
         additional_costs: additionalCosts,
+        international_totals: internationalTotals,
         include_international_costs_in_product: includeInternationalCosts,
       });
       await mutate(
@@ -214,7 +247,12 @@ export function NfeDocumentPlanPanel({
       >
         <form onSubmit={submit} className="mt-7 space-y-5">
           <div className="rounded-2xl border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
-            O rateio é feito em centavos e a eventual diferença de arredondamento fica no item de maior valor aduaneiro, garantindo reconciliação exata.
+            O rateio distribui os centavos restantes entre os itens com as maiores frações.
+            {data?.plan && (
+              <p className="mt-2 font-medium text-foreground">
+                Ao recalcular, revise os valores e gere novos rascunhos na etapa 6. Confira novamente as edições manuais.
+              </p>
+            )}
           </div>
 
           <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-border p-4">
@@ -233,6 +271,37 @@ export function NfeDocumentPlanPanel({
             </span>
           </label>
 
+          <fieldset className="space-y-3">
+            <legend className="font-semibold">Conferência com o extrato da DUIMP</legend>
+            <p className="text-sm text-muted-foreground">
+              Opcional. Informe os totais em reais para corrigir até um centavo por item com valor.
+              Esses totais substituem a soma das parcelas, sem criar outra despesa.
+            </p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {internationalFields.map(({ key, label }) => (
+                <label key={key}>
+                  <span className="field-label">{label}</span>
+                  <input
+                    className="field-input"
+                    inputMode="decimal"
+                    value={international[key] ?? ""}
+                    placeholder="Somar os itens"
+                    disabled={saving}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      setInternational((current) => ({ ...current, [key]: value }));
+                    }}
+                  />
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <div>
+            <h3 className="font-semibold">Despesas compartilhadas</h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Confira os valores anteriores. Deixe o campo em branco para usar o valor automático.
+            </p>
+          </div>
           <div className="grid gap-4 sm:grid-cols-2">
             {costFields.map((field) => (
               <label key={field.key}>
@@ -280,11 +349,17 @@ function PlanSummary({ plan }: { plan: NfeDocumentPlan }) {
             Versão {plan.version_number} · {plan.documents.length} NF-e filha(s) · {plan.totals.items_count ?? 0} item(ns).
           </p>
           <p className="mt-1">Frete e seguro internacionais: {plan.include_international_costs_in_product ? "incluídos em vProd (CIF)" : "destacados em vFrete e vSeg"}.</p>
+          {plan.totals.international_allocated && (
+            <p className="mt-1">
+              Frete: {formatMoney(plan.totals.international_allocated.freight)} · Seguro: {formatMoney(plan.totals.international_allocated.insurance)}
+              {plan.totals.cif_value && <strong> · CIF distribuído: {formatMoney(plan.totals.cif_value)}</strong>}
+            </p>
+          )}
         </div>
       </div>
 
       <dl className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <TotalCard label="Valor aduaneiro" value={plan.totals.customs_value} />
+        <TotalCard label="Valor aduaneiro dos itens da DUIMP" value={plan.totals.customs_value} />
         <TotalCard label="Despesas rateadas" value={plan.totals.shared_costs} />
         <TotalCard label="Total planejado" value={plan.totals.planned_value} />
         <div className="rounded-2xl border border-border p-4">
