@@ -17,3 +17,20 @@ test("trata separadamente o BACEN ausente de outro exportador", () => {
   assert.ok(exporterError("country_code", "0000"));
   assert.equal(exporterError("country_code", "1600"), "");
 });
+
+test("normaliza o município sem alterar a captura nem repetir a cidade", () => {
+  const address = {city_name: "Hong Kong", complement: "Torre A"};
+  const form = exporterForm({address});
+  assert.equal(form["address.city_name"], "EXTERIOR");
+  assert.equal(form["address.complement"], "Torre A - Hong Kong");
+  assert.equal(address.city_name, "Hong Kong");
+  const again = exporterForm({address: {municipio: "HONG KONG", complemento: form["address.complement"]}});
+  assert.equal(again["address.complement"], form["address.complement"]);
+  assert.equal(exporterForm({address: {city_name: "EXTERIOR"}})["address.complement"], "");
+});
+
+test("permite revisar um complemento longo sem cortar a cidade", () => {
+  const form = exporterForm({address: {city_name: "Hong Kong", complement: "A".repeat(49)}});
+  assert.match(form["address.complement"], / - Hong Kong$/);
+  assert.match(exporterError("address.complement", form["address.complement"]), /61 caracteres/);
+});
