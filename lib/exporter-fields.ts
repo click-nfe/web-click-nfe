@@ -8,7 +8,7 @@ export const exporterFields = {
   "address.number": ["Número", 1, 60],
   "address.complement": ["Complemento", 1, 60],
   "address.district": ["Bairro / distrito", 2, 60],
-  "address.city_name": ["Cidade", 2, 60],
+  "address.city_name": ["Município da NF-e", 2, 60],
 } as const;
 
 export type ExporterField = keyof typeof exporterFields;
@@ -22,10 +22,26 @@ export type ExporterSupplier = {
 export type ExporterBlock = {
   supplier: ExporterSupplier; issues: Record<string, string>; sources: Record<string, string>; item_count: number;
 };
+// Older captures and drafts can still hold the foreign city in xMun.
+export function exporterComplement(originalCity: string, extra: string) {
+  const city = originalCity.trim();
+  const complement = extra.trim();
+  if (!city || city.toUpperCase() === "EXTERIOR") return complement;
+  const escaped = city.replace(/[.*+?^{}$()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+  const present = new RegExp("(?<![\\p{L}\\p{N}_])" + escaped + "(?![\\p{L}\\p{N}_])", "iu");
+  return present.test(complement) ? complement : [complement, city].filter(Boolean).join(" - ");
+}
+
 export function exporterForm(supplier: ExporterSupplier): ExporterForm {
-  return Object.fromEntries(exporterPaths.map(path => [path, String(
+  const fields = Object.fromEntries(exporterPaths.map(path => [path, String(
     (path.startsWith("address.") ? supplier.address?.[path.slice(8)] : supplier[path as keyof ExporterSupplier]) ?? ""
   )])) as ExporterForm;
+  fields["address.complement"] = exporterComplement(
+    fields["address.city_name"] || supplier.address?.municipio || supplier.address?.nomeCidade || "",
+    fields["address.complement"] || supplier.address?.complemento || "",
+  );
+  fields["address.city_name"] = "EXTERIOR";
+  return fields;
 }
 export function exporterError(path: ExporterField, input: string) {
   const value = input.trim();

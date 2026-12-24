@@ -14,8 +14,8 @@ export function ExporterContextFields({ title, group, values, activeOn, disabled
         const [label, , max] = exporterFields[path];
         const error = exporterError(path, values[path]);
         return <label key={path} data-field={group + "." + path}><span className="field-label">{label}{path === "name" ? " *" : ""}</span>
-          <input className="field-input" value={values[path]} aria-invalid={!!error} onChange={e => onChange({ [path]: e.target.value })} />
-          <span className={error ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>{error || `${Array.from(values[path].trim()).length}/${max}`}</span>
+          <input className="field-input" readOnly={path === "address.city_name"} value={values[path]} aria-invalid={!!error} onChange={e => onChange({ [path]: e.target.value })} />
+          <span className={error ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>{path === "address.city_name" ? "Informe a cidade estrangeira no complemento." : error || `${Array.from(values[path].trim()).length}/${max}`}</span>
         </label>;
       })}
     </div>

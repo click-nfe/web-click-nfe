@@ -328,6 +328,8 @@ function NfeContextForm({
         }
         if (changed(form[path], original[path])) (patches[key] ??= {})[path] = form[path].trim();
       }
+      // A reviewed complement can abbreviate the city to meet the 60-character limit.
+      if (patches[key]?.["address.complement"] !== undefined) patches[key]["address.city_name"] = "EXTERIOR";
     }
     overrides.exporters = patches;
 
