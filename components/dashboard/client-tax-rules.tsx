@@ -9,6 +9,7 @@ import {
   ChevronUp,
   CircleOff,
   LoaderCircle,
+  LockKeyhole,
   Pencil,
   Plus,
   RefreshCw,
@@ -660,26 +661,48 @@ function RuleForm({
                 Diferimento parcial · Art. 459 do RICMS/PR
               </label>
               <p className="text-xs leading-5 text-muted-foreground">
-                Importação própria para revenda · CFOP 3102 · NCM específico. Informe a alíquota integral do produto.
-                A Click calcula o imposto a recolher com carga de 6% e a diferença em relação ao imposto integral.
+                Importação própria para revenda · CFOP 3102 · NCM específico. Informe apenas a alíquota nominal.
+                A Click aplica automaticamente a carga de 6% e calcula o valor diferido.
               </p>
             </div>
           )}
-          <label className="grid gap-2 text-sm font-semibold">
-            Benefício fiscal (cBenef)
-            <input className="field-input font-mono read-only:bg-muted" value={values.benefitCode}
-              readOnly={values.prArt459} maxLength={10} autoComplete="off" placeholder="Código da UF"
-              onChange={(e) => setValue("benefitCode", e.target.value.toUpperCase().trimStart())} />
-            <span className="text-xs font-normal text-muted-foreground">
-              {values.prArt459 ? "Código do art. 459 para CST 51." : "Informe apenas se previsto na tabela da UF para este CST."}
-            </span>
-          </label>
-          {ownRate ? (
-            <label className="grid gap-2 text-sm font-semibold">
-              Alíquota nominal (%) {values.prArt459 || ["00", "10", "20", "70", "90", "900"].includes(values.icmsCode) ? "*" : ""}
-              <input className="field-input" inputMode="decimal" value={values.icmsRate} onChange={(event) => setValue("icmsRate", event.target.value)} placeholder={values.prArt459 ? "Alíquota integral" : "12,00"} />
+          <div className={values.prArt459 ? "grid gap-5 sm:grid-cols-3 md:col-span-2 xl:col-span-4" : "contents"}>
+            <label className="grid content-start gap-2 text-sm font-semibold">
+              Benefício fiscal (cBenef)
+              <input className="field-input font-mono read-only:bg-muted" value={values.benefitCode}
+                readOnly={values.prArt459} maxLength={10} autoComplete="off" placeholder="Código da UF"
+                onChange={(e) => setValue("benefitCode", e.target.value.toUpperCase().trimStart())} />
+              {!values.prArt459 && (
+                <span className="text-xs font-normal text-muted-foreground">
+                  Informe apenas se previsto na tabela da UF para este CST.
+                </span>
+              )}
             </label>
-          ) : null}
+            {ownRate && (
+              <label className="grid content-start gap-2 text-sm font-semibold">
+                Alíquota nominal (%) {values.prArt459 || ["00", "10", "20", "70", "90", "900"].includes(values.icmsCode) ? "*" : ""}
+                <input
+                  className="field-input"
+                  inputMode="decimal"
+                  required={values.prArt459}
+                  value={values.icmsRate}
+                  onChange={({ target }) => setValue("icmsRate", values.prArt459 ? target.value.replace(/\s*%\s*$/, "") : target.value)}
+                  placeholder={values.prArt459 ? "Ex.: 19,5" : "12,00"}
+                />
+              </label>
+            )}
+            {values.prArt459 && (
+              <label className="grid content-start gap-2 text-sm font-semibold">
+                Carga efetiva
+                <span className="relative">
+                  <input className="field-input bg-sage-soft pr-28 font-semibold text-sage-strong" value="6%" readOnly />
+                  <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center gap-1 text-xs text-sage-strong">
+                    <LockKeyhole size={13} aria-hidden /> Automática
+                  </span>
+                </span>
+              </label>
+            )}
+          </div>
           {values.icmsCode === "90" && (
             <label className="grid gap-2 text-sm font-semibold">
               Alíquota para compor a base por dentro (%)
@@ -724,13 +747,13 @@ function RuleForm({
               <label className="grid gap-2 text-sm font-semibold">Valor retido (R$) *<input className="field-input" inputMode="decimal" value={values.retainedStValue} onChange={(event) => setValue("retainedStValue", event.target.value)} placeholder="0,00" /></label>
             </div>
           ) : null}
-          <label className="flex min-h-12 items-center gap-3 self-end rounded-xl border border-border px-4 text-sm font-semibold">
+          <label className={`flex min-h-12 items-center gap-3 rounded-xl border border-border px-4 text-sm font-semibold ${values.prArt459 ? "md:col-span-2" : "self-end"}`}>
             <input type="checkbox" checked={values.taxTreatmentConfirmed} onChange={(event) => setValue("taxTreatmentConfirmed", event.target.checked)} className="size-4 accent-primary" />
             Tratamento fiscal conferido
           </label>
-          <p className="rounded-xl bg-muted/60 p-4 text-xs leading-5 text-muted-foreground md:col-span-2 xl:col-span-4">
+          <p className={`rounded-xl bg-muted/60 p-4 text-xs leading-5 text-muted-foreground md:col-span-2 ${values.prArt459 ? "" : "xl:col-span-4"}`}>
             {values.prArt459
-              ? "Deixe desmarcado para simular. Para assinar, confirme o enquadramento da operação, o cBenef e a alíquota com o fiscal e reclassifique os itens."
+              ? "Para simular, deixe desmarcado. Antes de assinar, confirme a regra com o fiscal e reclassifique os itens."
               : values.taxRegime === "1"
               ? "Confirme o CSOSN e os valores com o responsável fiscal. Sem essa conferência, a assinatura fica bloqueada."
               : "Marque a conferência depois de revisar o CST, a base e a alíquota."}
