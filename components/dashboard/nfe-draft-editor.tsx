@@ -1,5 +1,6 @@
 "use client";
 
+import { PrCst90Preview } from "@/components/dashboard/pr-cst90-preview";
 import { CarrierPicker } from "@/components/dashboard/carriers";
 import { carrierFields, type Carrier } from "@/lib/carriers";
 
@@ -652,6 +653,18 @@ export function NfeDraftEditor({ processId, draftId }: { processId: string; draf
   const payload = object(request.data.draft.fiscal_payload);
   const duimp = object(payload.duimp);
   const issuer = object(payload.issuer);
+  const draft = request.data.draft;
+  const resalePR = !draft.number && !draft.access_key && object(issuer.address).state === "PR"
+    && text(issuer.tax_regime) === "3" && duimp.clearance_state === "PR"
+    && duimp.import_modality === "direct" && text(duimp.intermediation_type) === "1"
+    && object(payload.document).import_purpose === "resale" && !object(payload.document).mixed_import_purposes;
+  const eligible = resalePR && request.data.items.length > 0 && request.data.items.every((item) => {
+    const icms = object(object(item.tax_payload).icms);
+    return item.cfop === "3102" && (icms.pr_art459 === true || (
+      icms.cst === "90" && !icms.benefit_code && Number(icms.rate) === 6
+      && Number(icms.gross_up_rate ?? icms.rate) === 6
+    ));
+  });
 
   return (
     <form onSubmit={save} className="mx-auto max-w-[96rem] space-y-6">
@@ -685,6 +698,9 @@ export function NfeDraftEditor({ processId, draftId }: { processId: string; draf
             <ReviewedParty reviewed={request.data.reviewedRecipient} values={values} setValue={setValue} />}
           {activeTab === "parties" ? <PartiesTab values={values} setValue={setValue} issues={issues} issuer={issuer} registrationDate={text(duimp.registration_date)} saving={saving} /> : null}
           {activeTab === "items" ? <ItemsTab values={values} setItem={setItem} issues={issues} /> : null}
+          {activeTab === "taxes" && eligible && (
+            <PrCst90Preview draftId={draft.id} changed={saving || JSON.stringify(values) !== JSON.stringify(editorState(request.data))} />
+          )}
           {activeTab === "taxes" ? <TaxesTab values={values} setValue={setValue} setItem={setItem} issues={issues} /> : null}
           {activeTab === "import" ? <ImportTab values={values} setValue={setValue} setItem={setItem} issues={issues} duimp={duimp} /> : null}
           {activeTab === "transport" ? <TransportTab onSelect={selectCarrier} values={values} setValue={setValue} issues={issues} /> : null}
