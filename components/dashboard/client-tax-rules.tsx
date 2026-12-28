@@ -141,6 +141,8 @@ type RuleFormValues = {
   grossUpRate: string;
   baseReductionRate: string;
   defermentRate: string;
+  benefitCode: string;
+  prArt459: boolean;
   stBaseMethod: "4" | "6";
   stMvaRate: string;
   stBaseReductionRate: string;
@@ -206,6 +208,8 @@ function formValues(
     grossUpRate: String(configuration?.icms_gross_up_rate ?? ""),
     baseReductionRate: needsReview ? "" : String(configuration?.icms_base_reduction_rate ?? ""),
     defermentRate: String(configuration?.icms_deferment_rate ?? ""),
+    benefitCode: String(configuration?.icms_benefit_code ?? ""),
+    prArt459: configuration?.icms_pr_art459 === true,
     stBaseMethod: configuration?.icms_st_base_method === "6" ? "6" : "4",
     stMvaRate: String(configuration?.icms_st_mva_rate ?? ""),
     stBaseReductionRate: String(configuration?.icms_st_base_reduction_rate ?? ""),
@@ -255,6 +259,11 @@ function scopeDescription(rule: ClientImportTaxRule) {
 
 function icmsDescription(configuration: ImportTaxConfiguration) {
   const parts = [configuration.icms_csosn ? `CSOSN ${configuration.icms_csosn}` : `CST ${configuration.icms_cst ?? "—"}`];
+  if (configuration.icms_benefit_code) parts.push(`cBenef ${configuration.icms_benefit_code}`);
+  if (configuration.icms_pr_art459) {
+    parts.push("Art. 459 · carga de 6%");
+    if (!configuration.icms_tax_treatment_confirmed) parts.push("Conferência pendente");
+  }
   if (configuration.icms_gross_up_rate) parts.push(`${configuration.icms_gross_up_rate}% na composição da base`);
   if (configuration.icms_rate) parts.push(`${configuration.icms_rate}% próprio`);
   if (configuration.icms_base_reduction_rate) parts.push(`redução ${configuration.icms_base_reduction_rate}%`);
@@ -262,6 +271,12 @@ function icmsDescription(configuration: ImportTaxConfiguration) {
   if (configuration.icms_st_mva_rate) parts.push(`MVA ${configuration.icms_st_mva_rate}%`);
   if (configuration.icms_st_retained_value) parts.push(`ST retido R$ ${configuration.icms_st_retained_value}`);
   return parts.join(" · ");
+}
+
+const prCode = "PR830131";
+
+function acceptsArt459(values: RuleFormValues) {
+  return values.issuerState === "PR" && values.taxRegime === "3" && values.icmsCode === "51";
 }
 
 function RuleForm({
@@ -298,7 +313,20 @@ function RuleForm({
         next.icmsRate = "";
         next.baseReductionRate = "";
       }
-      if (field !== "taxTreatmentConfirmed" && (next.taxRegime === "1" || field === "taxRegime")) {
+      if (field === "prArt459" && value === true) {
+        next.baseReductionRate = "";
+        next.defermentRate = "";
+        next.grossUpRate = "";
+        next.benefitCode = prCode;
+      }
+      if (current.prArt459 && (!acceptsArt459(next) || !next.prArt459)) {
+        next.prArt459 = false;
+        next.benefitCode = "";
+      }
+      if (field !== "taxTreatmentConfirmed" && (
+        next.taxRegime === "1" || field === "taxRegime" || field === "benefitCode"
+        || next.benefitCode || current.prArt459
+      )) {
         next.taxTreatmentConfirmed = false;
       }
       return next;
@@ -346,6 +374,19 @@ function RuleForm({
       const parsed = numericValue(value);
       return Number.isFinite(parsed) && parsed >= minimum && parsed <= maximum;
     };
+    const code = values.benefitCode.trim();
+    if (code && code !== "SEM CBENEF" && (
+      !/^[A-Z]{2}[A-Z0-9]{6}(?:[A-Z0-9]{2})?$/.test(code) || !code.startsWith(values.issuerState)
+    )) return "Confira o cBenef: 8 ou 10 caracteres, começando pela UF emitente.";
+    if (code === prCode && !values.prArt459) return "Para PR830131, use Regime Normal, CST 51 e selecione o art. 459.";
+    if (values.prArt459) {
+      if (!acceptsArt459(values) || code !== prCode) return "Confira a configuração do art. 459 do Paraná.";
+      if (values.importPurpose !== "resale" || values.importModality !== "direct" || values.cfop !== "3102"
+        || values.ncmScopeType !== "exact" || !["1", "6"].includes(values.icmsOrigin)) {
+        return "Art. 459: selecione comercialização, importação própria, NCM específico, CFOP 3102 e origem 1 ou 6.";
+      }
+      if (!validRange(values.icmsRate, 6.0001, 99.9999)) return "Informe a alíquota integral, superior a 6% e inferior a 100%.";
+    }
     if (values.icmsCode === "90" && values.grossUpRate.trim() && !validRange(values.grossUpRate, 0.0001, 99.9999)) {
       return "A alíquota de composição da base deve ser maior que 0 e menor que 100%.";
     }
@@ -411,6 +452,10 @@ function RuleForm({
       icms_origin: values.icmsOrigin,
       icms_tax_treatment_confirmed: values.taxTreatmentConfirmed,
     };
+    if (values.benefitCode.trim()) configuration.icms_benefit_code = values.benefitCode.trim();
+    else delete configuration.icms_benefit_code;
+    if (values.prArt459) configuration.icms_pr_art459 = true;
+    else delete configuration.icms_pr_art459;
     if (values.taxRegime === "1") {
       delete configuration.icms_cst;
       configuration.icms_csosn = values.icmsCode;
@@ -608,10 +653,31 @@ function RuleForm({
               {Object.entries(values.taxRegime === "1" ? csosnLabels : icmsCstLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
+          {acceptsArt459(values) && (
+            <div className="grid gap-2 rounded-2xl border border-border bg-muted/40 p-4 md:col-span-2 xl:col-span-4">
+              <label className="flex cursor-pointer items-center gap-3 text-sm font-semibold">
+                <input type="checkbox" checked={values.prArt459} onChange={(event) => setValue("prArt459", event.target.checked)} className="size-4 accent-primary" />
+                Diferimento parcial · Art. 459 do RICMS/PR
+              </label>
+              <p className="text-xs leading-5 text-muted-foreground">
+                Importação própria para revenda · CFOP 3102 · NCM específico. Informe a alíquota integral do produto.
+                A Click calcula o imposto a recolher com carga de 6% e a diferença em relação ao imposto integral.
+              </p>
+            </div>
+          )}
+          <label className="grid gap-2 text-sm font-semibold">
+            Benefício fiscal (cBenef)
+            <input className="field-input font-mono read-only:bg-muted" value={values.benefitCode}
+              readOnly={values.prArt459} maxLength={10} autoComplete="off" placeholder="Código da UF"
+              onChange={(e) => setValue("benefitCode", e.target.value.toUpperCase().trimStart())} />
+            <span className="text-xs font-normal text-muted-foreground">
+              {values.prArt459 ? "Código do art. 459 para CST 51." : "Informe apenas se previsto na tabela da UF para este CST."}
+            </span>
+          </label>
           {ownRate ? (
             <label className="grid gap-2 text-sm font-semibold">
-              Alíquota nominal (%) {["00", "10", "20", "70", "90", "900"].includes(values.icmsCode) ? "*" : ""}
-              <input className="field-input" inputMode="decimal" value={values.icmsRate} onChange={(event) => setValue("icmsRate", event.target.value)} placeholder="12,00" />
+              Alíquota nominal (%) {values.prArt459 || ["00", "10", "20", "70", "90", "900"].includes(values.icmsCode) ? "*" : ""}
+              <input className="field-input" inputMode="decimal" value={values.icmsRate} onChange={(event) => setValue("icmsRate", event.target.value)} placeholder={values.prArt459 ? "Alíquota integral" : "12,00"} />
             </label>
           ) : null}
           {values.icmsCode === "90" && (
@@ -621,13 +687,13 @@ function RuleForm({
               <span className="text-xs font-normal text-muted-foreground">Opcional. Preencha somente se o responsável fiscal indicar uma alíquota diferente para compor a base.</span>
             </label>
           )}
-          {ownReduction ? (
+          {ownReduction && !values.prArt459 ? (
             <label className="grid gap-2 text-sm font-semibold">
               Redução da base (%) {["20", "70"].includes(values.icmsCode) ? "*" : ""}
               <input className="field-input" inputMode="decimal" value={values.baseReductionRate} onChange={(event) => setValue("baseReductionRate", event.target.value)} placeholder="0,00" />
             </label>
           ) : null}
-          {values.icmsCode === "51" ? (
+          {values.icmsCode === "51" && !values.prArt459 ? (
             <label className="grid gap-2 text-sm font-semibold">
               Diferimento (%)
               <input className="field-input" inputMode="decimal" value={values.defermentRate} onChange={(event) => setValue("defermentRate", event.target.value)} placeholder="0,00" />
@@ -663,7 +729,9 @@ function RuleForm({
             Tratamento fiscal conferido
           </label>
           <p className="rounded-xl bg-muted/60 p-4 text-xs leading-5 text-muted-foreground md:col-span-2 xl:col-span-4">
-            {values.taxRegime === "1"
+            {values.prArt459
+              ? "Deixe desmarcado para simular. Para assinar, confirme o enquadramento da operação, o cBenef e a alíquota com o fiscal e reclassifique os itens."
+              : values.taxRegime === "1"
               ? "Confirme o CSOSN e os valores com o responsável fiscal. Sem essa conferência, a assinatura fica bloqueada."
               : "Marque a conferência depois de revisar o CST, a base e a alíquota."}
           </p>

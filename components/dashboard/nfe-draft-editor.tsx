@@ -68,6 +68,14 @@ type ItemForm = {
   manufacturerCode: string;
   importPayload: JsonObject;
   icmsCst: string;
+  benefitCode: string;
+  art459: {
+    effectiveBase: string;
+    operation: string;
+    deferred: string;
+    due: string;
+    confirmed: boolean;
+  } | null;
   icmsBase: string;
   icmsRate: string;
   icmsReductionRate: string;
@@ -120,6 +128,7 @@ type EditorState = {
   otherCost: string;
   automaticSummary: boolean;
   generatedSummary: string;
+  art459Text: string;
   fiscalInfo: string;
   complementaryInfo: string;
   legalText: string;
@@ -193,6 +202,14 @@ function itemForm(item: NfeDraftItem): ItemForm {
     manufacturerCode: text(importPayload.manufacturer_code),
     importPayload,
     icmsCst: text(icms.csosn ?? icms.cst),
+    benefitCode: text(icms.benefit_code),
+    art459: icms.pr_art459 === true ? {
+      effectiveBase: text(icms.effective_base),
+      operation: text(icms.operation_value),
+      deferred: text(icms.deferred_value),
+      due: text(icms.value),
+      confirmed: icms.tax_treatment_confirmed === true,
+    } : null,
     icmsBase: text(icms.base),
     icmsRate: text(icms.rate),
     icmsReductionRate: text(icms.reduction_rate),
@@ -261,6 +278,7 @@ function editorState(detail: NfeDraftDetail): EditorState {
     otherCost: text(costs.other),
     automaticSummary: Boolean(additional.automatic_summary),
     generatedSummary: text(additional.generated_summary),
+    art459Text: text(additional.pr_art459_text),
     fiscalInfo: text(additional.fiscal),
     // null means the automatic summary has no operator notes. Only legacy
     // drafts without this field need the old combined infCpl as a fallback.
@@ -766,8 +784,8 @@ function ItemsTab({ values, setItem, issues }: { values: EditorState; setItem: S
                   <p className="rounded-xl bg-muted/50 p-3 text-sm md:col-span-2">
                     <strong>Texto após a conversão para a NF-e:</strong> {description} {extra}
                   </p>}
-                <Field label="NCM" paths={[`items[${index + 1}].ncm`]} issues={issues}><input className="field-input font-mono" inputMode="numeric" maxLength={8} value={item.ncm} onChange={(event) => setItem(index, { ncm: event.target.value.replace(/\D/g, "").slice(0, 8) })} /></Field>
-                <Field label="CFOP" paths={[`items[${index + 1}].cfop`]} issues={issues}><input className="field-input font-mono" inputMode="numeric" maxLength={4} value={item.cfop} onChange={(event) => setItem(index, { cfop: event.target.value.replace(/\D/g, "").slice(0, 4) })} /></Field>
+                <Field label="NCM" paths={[`items[${index + 1}].ncm`]} issues={issues}><input className="field-input font-mono" inputMode="numeric" maxLength={8} readOnly={!!item.art459} value={item.ncm} onChange={(event) => setItem(index, { ncm: event.target.value.replace(/\D/g, "").slice(0, 8) })} /></Field>
+                <Field label="CFOP" paths={[`items[${index + 1}].cfop`]} issues={issues}><input className="field-input font-mono" inputMode="numeric" maxLength={4} readOnly={!!item.art459} value={item.cfop} onChange={(event) => setItem(index, { cfop: event.target.value.replace(/\D/g, "").slice(0, 4) })} /></Field>
                 <Field label="CEST" paths={[`items[${index + 1}].cest`]} issues={issues}><input className="field-input font-mono" value={item.cest} onChange={(event) => setItem(index, { cest: event.target.value })} /></Field>
                 <Field label="Unidade comercial" paths={[`items[${index + 1}].commercial_unit`]} issues={issues}><input className="field-input" value={item.commercialUnit} onChange={(event) => setItem(index, { commercialUnit: event.target.value })} /></Field>
                 <Field label="Quantidade comercial" paths={[`items[${index + 1}].commercial_quantity`]} issues={issues}><input className="field-input" inputMode="decimal" value={item.commercialQuantity} onChange={(event) => setItem(index, { commercialQuantity: event.target.value })} /></Field>
@@ -775,7 +793,7 @@ function ItemsTab({ values, setItem, issues }: { values: EditorState; setItem: S
                 <Field label="Unidade tributável" paths={[`items[${index + 1}].taxable_unit`]} issues={issues}><input className="field-input" value={item.taxableUnit} onChange={(event) => setItem(index, { taxableUnit: event.target.value })} /></Field>
                 <Field label="Quantidade tributável" paths={[`items[${index + 1}].taxable_quantity`]} issues={issues}><input className="field-input" inputMode="decimal" value={item.taxableQuantity} onChange={(event) => setItem(index, { taxableQuantity: event.target.value })} /></Field>
                 <Field label="Valor unitário tributável" paths={[`items[${index + 1}].taxable_unit_value`]} issues={issues}><input className="field-input" inputMode="decimal" value={item.taxableUnitValue} onChange={(event) => setItem(index, { taxableUnitValue: event.target.value })} /></Field>
-                <Field label="Valor do produto" paths={[`items[${index + 1}].product_value`]} issues={issues}><input className="field-input" inputMode="decimal" value={item.productValue} onChange={(event) => setItem(index, { productValue: event.target.value })} /></Field>
+                <Field label="Valor do produto" paths={[`items[${index + 1}].product_value`]} issues={issues}><input className="field-input" inputMode="decimal" readOnly={!!item.art459} value={item.productValue} onChange={(event) => setItem(index, { productValue: event.target.value })} /></Field>
               </div>
             </details>
           );
@@ -799,7 +817,25 @@ function TaxesTab({ values, setValue, setItem, issues }: { values: EditorState; 
       </TabSection>
     );
   }
-  return <TabSection title="Tributos" description="Ajustes manuais exigem justificativa e ficam registrados na trilha de auditoria."><Field label="Justificativa do ajuste tributário" paths={["tax_rules"]} issues={issues} wide><textarea className="field-input min-h-24 resize-y" value={values.taxReason} onChange={(event) => setValue("taxReason", event.target.value)} placeholder="Explique a razão da alteração manual (mínimo de 10 caracteres)." /></Field><div className="mt-6 space-y-5">{values.items.map((item, index) => <section key={item.id} className="rounded-2xl border border-border p-4"><h3 className="font-semibold">Item {item.itemNumber} · {item.description}</h3><div className="mt-5 grid gap-5 md:grid-cols-2 lg:grid-cols-3"><p className="text-sm text-muted-foreground lg:col-span-3 md:col-span-2">No ajuste manual, informe a base final do item, já reduzida quando aplicável. O percentual de redução é registrado no XML; alterar apenas esse percentual não recalcula a base. Diferimento é a parcela do imposto adiada.</p><Field label="CST do ICMS" paths={[`items[${index + 1}].tax_payload`, "tax_rules"]} issues={issues}><select className="field-input" value={item.icmsCst} onChange={(event) => setItem(index, { icmsCst: event.target.value })}>{icmsCsts.map((cst) => <option key={cst} value={cst}>{cst}</option>)}</select></Field><Field label="Base final de cálculo do ICMS (R$)" paths={[`items[${index + 1}].tax_payload.icms.base`]} issues={issues}><input className="field-input" inputMode="decimal" value={item.icmsBase} onChange={(event) => setItem(index, { icmsBase: event.target.value })} /></Field><Field label="Alíquota (%)" paths={[`items[${index + 1}].tax_payload.icms.rate`]} issues={issues}><input className="field-input" inputMode="decimal" value={item.icmsRate} onChange={(event) => setItem(index, { icmsRate: event.target.value })} /></Field><Field label="Redução da base (%)" paths={[`items[${index + 1}].tax_payload.icms.reduction_rate`]} issues={issues}><input className="field-input" inputMode="decimal" value={item.icmsReductionRate} onChange={(event) => setItem(index, { icmsReductionRate: event.target.value })} /></Field><Field label="Diferimento (%)" paths={[`items[${index + 1}].tax_payload.icms.deferment_rate`]} issues={issues}><input className="field-input" inputMode="decimal" value={item.icmsDefermentRate} onChange={(event) => setItem(index, { icmsDefermentRate: event.target.value })} /></Field></div></section>)}</div></TabSection>;
+  return <TabSection title="Tributos" description="Ajustes manuais exigem justificativa e ficam registrados na trilha de auditoria."><Field label="Justificativa do ajuste tributário" paths={["tax_rules"]} issues={issues} wide><textarea className="field-input min-h-24 resize-y" value={values.taxReason} onChange={(event) => setValue("taxReason", event.target.value)} placeholder="Explique a razão da alteração manual (mínimo de 10 caracteres)." /></Field><div className="mt-6 space-y-5">{values.items.map((item, index) => <section key={item.id} className="rounded-2xl border border-border p-4"><h3 className="font-semibold">Item {item.itemNumber} · {item.description}</h3>
+    {item.benefitCode && <p className="mt-2 text-sm font-semibold text-primary">cBenef {item.benefitCode}</p>}
+    {item.art459 ? (
+      <div className="mt-4 rounded-2xl bg-muted/50 p-4 text-sm">
+        <p className="font-semibold">Art. 459 do RICMS/PR · CST 51 · {Number(item.icmsRate).toLocaleString("pt-BR")}% integral</p>
+        <dl className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {[
+            ["Base integral", item.icmsBase], ["ICMS integral", item.art459.operation],
+            ["ICMS diferido", item.art459.deferred], ["Base com carga de 6%", item.art459.effectiveBase],
+            ["ICMS a recolher", item.art459.due],
+          ].map(([label, amount]) => <div key={label}>
+            <dt className="text-xs text-muted-foreground">{label}</dt>
+            <dd className="font-semibold tabular-nums">{Number(amount).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</dd>
+          </div>)}
+          <div><dt className="text-xs text-muted-foreground">Diferimento</dt><dd className="font-semibold">{item.icmsDefermentRate.replace(".", ",")}%</dd></div>
+        </dl>
+        <p className="mt-4 text-xs text-muted-foreground">{!item.art459.confirmed && "Conferência fiscal pendente. Assinatura bloqueada. "}Para alterar o cálculo, revise a regra e reclassifique os itens.</p>
+      </div>
+    ) : <div className="mt-5 grid gap-5 md:grid-cols-2 lg:grid-cols-3"><p className="text-sm text-muted-foreground lg:col-span-3 md:col-span-2">No ajuste manual, informe a base final do item, já reduzida quando aplicável. O percentual de redução é registrado no XML; alterar apenas esse percentual não recalcula a base. Diferimento é a parcela do imposto adiada.</p><Field label="CST do ICMS" paths={[`items[${index + 1}].tax_payload`, "tax_rules"]} issues={issues}><select className="field-input" value={item.icmsCst} onChange={(event) => setItem(index, { icmsCst: event.target.value })}>{icmsCsts.map((cst) => <option key={cst} value={cst}>{cst}</option>)}</select></Field><Field label="Base final de cálculo do ICMS (R$)" paths={[`items[${index + 1}].tax_payload.icms.base`]} issues={issues}><input className="field-input" inputMode="decimal" value={item.icmsBase} onChange={(event) => setItem(index, { icmsBase: event.target.value })} /></Field><Field label="Alíquota (%)" paths={[`items[${index + 1}].tax_payload.icms.rate`]} issues={issues}><input className="field-input" inputMode="decimal" value={item.icmsRate} onChange={(event) => setItem(index, { icmsRate: event.target.value })} /></Field><Field label="Redução da base (%)" paths={[`items[${index + 1}].tax_payload.icms.reduction_rate`]} issues={issues}><input className="field-input" inputMode="decimal" value={item.icmsReductionRate} onChange={(event) => setItem(index, { icmsReductionRate: event.target.value })} /></Field><Field label="Diferimento (%)" paths={[`items[${index + 1}].tax_payload.icms.deferment_rate`]} issues={issues}><input className="field-input" inputMode="decimal" value={item.icmsDefermentRate} onChange={(event) => setItem(index, { icmsDefermentRate: event.target.value })} /></Field></div>}</section>)}</div></TabSection>;
 }
 
 function ImportTab({ values, setValue, setItem, issues, duimp }: { values: EditorState; setValue: SetValue; setItem: SetItem; issues: Issue[]; duimp: JsonObject }) {
@@ -851,6 +887,13 @@ function AdditionalTab({ values, setValue, issues }: { values: EditorState; setV
         >
           <textarea className="field-input min-h-28 resize-y" value={values.complementaryInfo} onChange={(event) => setValue("complementaryInfo", event.target.value)} />
         </Field>
+        {values.art459Text && (
+          <div className="rounded-2xl border border-border bg-muted/40 p-4 text-sm md:col-span-2">
+            <p className="mb-1 font-semibold">Texto automático do art. 459</p>
+            <p>{values.art459Text}</p>
+            <p className="mt-2 text-xs text-muted-foreground">Atualizado ao salvar as despesas. Não é necessário repetir no texto legal.</p>
+          </div>
+        )}
         <Field label="Fundamentação legal / TTD" paths={["additional_info.legal_text"]} issues={issues} wide>
           <textarea className="field-input min-h-28 resize-y" value={values.legalText} onChange={(event) => setValue("legalText", event.target.value)} />
         </Field>
