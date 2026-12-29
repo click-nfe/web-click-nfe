@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import useSWR from "swr";
 
 import { useDashboardSession } from "@/components/dashboard/dashboard-session-context";
+import { NfeCorrections } from "@/components/dashboard/nfe-corrections";
 import { NfeSectionHeader } from "@/components/dashboard/nfe-section-header";
 import type { NfeDocumentPlan, NfePlannedDocument, NfeSefazStatus, SefazEnvironment } from "@/lib/api/import-process";
 import { bffErrorMessage, bffFetcher } from "@/lib/bff/client";
@@ -117,6 +118,9 @@ function SefazChild({ document, onChange }: { document: NfePlannedDocument; onCh
           {draft && status === "authorized" && data?.authorized_xml_version_id ? <a className="button button-secondary" href={authorizedDanfeUrl(draft.id)}><Download size={16} /> DANFE autorizado</a> : null}
         </div>
       </div>
+      {draft && status === "authorized" && data?.authorized_xml_version_id ? (
+        <NfeCorrections key={draft.id} draftId={draft.id} isAdmin={isAdmin} />
+      ) : null}
       {busy || autoBusy ? <p className="mt-3 flex items-center gap-2 text-sm"><LoaderCircle className="animate-spin" size={16} /> {autoBusy ? "Consultando resultado na SEFAZ..." : "Aguardando retorno..."}</p> : null}
       {pending && checkCount >= 6 && !autoBusy ? <p className="mt-3 text-sm text-amber-800 dark:text-amber-300">Acompanhamento automático pausado. Use Consultar resultado para verificar novamente.</p> : null}
       {isAdmin && draft?.signed_xml && status === "signed" ? (
