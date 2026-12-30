@@ -20,6 +20,7 @@ import type {
   InternationalTotals,
   NfeDocumentPlan,
   NfeDocumentPlanState,
+  NfeItemClassificationState,
   NfePlannedDocument,
   NfeSharedCosts,
 } from "@/lib/api/import-process";
@@ -27,6 +28,7 @@ import { bffErrorMessage, bffFetcher } from "@/lib/bff/client";
 import { decimalInput } from "@/lib/decimal-input";
 import {
   createNfeDocumentPlan,
+  itemClassificationsUrl,
   nfeDocumentPlanUrl,
 } from "@/lib/bff/import-process";
 
@@ -92,6 +94,12 @@ export function NfeDocumentPlanPanel({
   const { data, error, isLoading, mutate } = useSWR<NfeDocumentPlanState>(url, bffFetcher);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [costs, setCosts] = useState<CostValues>(emptyCosts);
+  const [reconcileThc, setReconcileThc] = useState(false);
+  const [expenses, setExpenses] = useState<Record<string, string>>({});
+  const classifications = useSWR<NfeItemClassificationState>(
+    sheetOpen && reconcileThc ? itemClassificationsUrl(processId, snapshotId) : null, bffFetcher,
+  );
+  const items = classifications.data?.items;
   const [international, setInternational] = useState<InternationalTotals>({});
   const [includeInternationalCosts, setIncludeInternationalCosts] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -106,6 +114,9 @@ export function NfeDocumentPlanPanel({
       values[key] = String(previous?.[key] ?? "").replace(".", ",");
     }
     setCosts(values);
+    const expensesByItem = previousPlan?.totals.item_expense_totals;
+    setReconcileThc(Boolean(expensesByItem));
+    setExpenses(expensesByItem ?? {});
     const totals = previousPlan?.totals.international_totals;
     setInternational({
       freight: totals?.freight?.replace(".", ","),
@@ -150,12 +161,28 @@ export function NfeDocumentPlanPanel({
       return;
     }
 
+    const itemTotals: Record<string, string> = {};
+    if (reconcileThc) {
+      if (classifications.error || !items?.length || classifications.data?.snapshot_id !== snapshotId) {
+        setActionError("Não foi possível conferir os itens da DUIMP. Reabra o plano.");
+        return;
+      }
+      for (const { duimp_item_number: number } of items) {
+        const value = expenses[number]?.trim().replace(",", ".");
+        if (!value || !/^\d{1,13}(?:\.\d{1,2})?$/.test(value)) {
+          setActionError(`Item ${number}: informe o total de despesas em reais com até duas casas decimais.`);
+          return;
+        }
+        itemTotals[number] = value;
+      }
+    }
     setSaving(true);
     setActionError(null);
     try {
       const plan = await createNfeDocumentPlan(processId, {
         duimp_snapshot_id: snapshotId,
         additional_costs: additionalCosts,
+        ...(reconcileThc ? { item_expense_totals: itemTotals } : {}),
         international_totals: internationalTotals,
         include_international_costs_in_product: includeInternationalCosts,
       });
@@ -321,6 +348,35 @@ export function NfeDocumentPlanPanel({
             ))}
           </div>
 
+          <fieldset className="space-y-3" disabled={saving}>
+            <label className="flex items-center gap-2 font-semibold">
+              <input type="checkbox" checked={reconcileThc}
+                onChange={(event) => { setReconcileThc(event.target.checked); setActionError(null); }} />
+              Conciliar o rateio do THC por item
+            </label>
+            {reconcileThc && <>
+              <p className="text-sm text-muted-foreground">
+                Informe a parcela de todas as despesas compartilhadas de cada item, sem produtos e tributos.
+                A Click mantém as demais parcelas e distribui o THC pela diferença, sem alterar seu total.
+              </p>
+              {classifications.error ? <p role="alert">Não foi possível carregar os itens da DUIMP.</p>
+                : !items?.length ? <p>Carregando itens…</p> : (
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {items.map(({ duimp_item_number: number, ncm }) => (
+                      <label key={number}>
+                        <span className="field-label">Item {number} · NCM {ncm} (R$)</span>
+                        <input className="field-input" inputMode="decimal" required
+                          value={expenses[number]?.replace(".", ",") ?? ""}
+                          onChange={(event) => {
+                            const value = event.target.value;
+                            setExpenses((current) => ({ ...current, [number]: value }));
+                          }} />
+                      </label>
+                    ))}
+                  </div>
+                )}
+            </>}
+          </fieldset>
           {actionError ? <p className="text-sm text-destructive" role="alert">{actionError}</p> : null}
           <div className="flex justify-end gap-3 border-t border-border pt-5">
             <button type="button" className="button button-secondary" disabled={saving} onClick={() => setSheetOpen(false)}>
@@ -349,6 +405,7 @@ function PlanSummary({ plan }: { plan: NfeDocumentPlan }) {
             Versão {plan.version_number} · {plan.documents.length} NF-e filha(s) · {plan.totals.items_count ?? 0} item(ns).
           </p>
           <p className="mt-1">Frete e seguro internacionais: {plan.include_international_costs_in_product ? "incluídos em vProd (CIF)" : "destacados em vFrete e vSeg"}.</p>
+          {plan.totals.item_expense_totals && <p className="mt-1">THC conciliado pelas despesas informadas por item.</p>}
           {plan.totals.international_allocated && (
             <p className="mt-1">
               Frete: {formatMoney(plan.totals.international_allocated.freight)} · Seguro: {formatMoney(plan.totals.international_allocated.insurance)}

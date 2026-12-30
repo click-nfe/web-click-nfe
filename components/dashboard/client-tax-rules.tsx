@@ -276,6 +276,10 @@ function icmsDescription(configuration: ImportTaxConfiguration) {
 
 const prCode = "PR830131";
 
+function zeroHighlight(values: RuleFormValues) {
+  return values.icmsCode === "90" && /^0+(?:[.,]0+)?$/.test(values.icmsRate.trim());
+}
+
 function acceptsArt459(values: RuleFormValues) {
   return values.issuerState === "PR" && values.taxRegime === "3" && values.icmsCode === "51";
 }
@@ -326,7 +330,7 @@ function RuleForm({
       }
       if (field !== "taxTreatmentConfirmed" && (
         next.taxRegime === "1" || field === "taxRegime" || field === "benefitCode"
-        || next.benefitCode || current.prArt459
+        || next.benefitCode || current.prArt459 || zeroHighlight(current) || zeroHighlight(next)
       )) {
         next.taxTreatmentConfirmed = false;
       }
@@ -395,8 +399,18 @@ function RuleForm({
       || (values.baseReductionRate && !validRange(values.baseReductionRate, 0, 99.9999)))) {
       return "CSOSN 900: informe alíquota maior que 0 e menor que 100%. A redução é opcional e deve ser inferior a 100%.";
     }
-    if (ownRateRequired && !validRange(values.icmsRate, 0.0001, 100)) {
-      return "Informe uma alíquota nominal maior que zero e de até 100%.";
+    if (zeroHighlight(values)) {
+      if (values.issuerState !== "PR" || values.taxRegime !== "3" ||
+          values.importModality !== "direct" || values.ncmScopeType !== "exact") {
+        return "CST 90 com destaque zero: selecione PR, Regime Normal, importação própria e NCM específico.";
+      }
+      if (!validRange(values.grossUpRate, 0.0001, 99.9999) ||
+          !/^\d+(?:[.,]\d{1,4})?$/.test(values.grossUpRate.trim())) {
+        return "Informe a alíquota para compor a base por dentro, com até quatro casas decimais.";
+      }
+      if (!values.taxTreatmentConfirmed) return "Confira o tratamento fiscal antes de salvar o destaque zero.";
+    } else if (ownRateRequired && !validRange(values.icmsRate, 0.0001, 99.9999)) {
+      return "Informe uma alíquota nominal maior que zero e menor que 100%.";
     }
     if (!ownRateRequired && ["51"].includes(values.icmsCode) && values.icmsRate && !validRange(values.icmsRate, 0, 100)) {
       return "A alíquota nominal deve estar entre 0% e 100%.";
@@ -680,7 +694,7 @@ function RuleForm({
             </label>
             {ownRate && (
               <label className="grid content-start gap-2 text-sm font-semibold">
-                Alíquota nominal (%) {values.prArt459 || ["00", "10", "20", "70", "90", "900"].includes(values.icmsCode) ? "*" : ""}
+                {values.icmsCode === "90" ? "Alíquota de destaque" : "Alíquota nominal"} (%) {values.prArt459 || ["00", "10", "20", "70", "90", "900"].includes(values.icmsCode) ? "*" : ""}
                 <input
                   className="field-input"
                   inputMode="decimal"
@@ -705,9 +719,13 @@ function RuleForm({
           </div>
           {values.icmsCode === "90" && (
             <label className="grid gap-2 text-sm font-semibold">
-              Alíquota para compor a base por dentro (%)
+              Alíquota para compor a base por dentro (%) {zeroHighlight(values) && "*"}
               <input className="field-input" inputMode="decimal" value={values.grossUpRate} onChange={e => setValue("grossUpRate", e.target.value)} placeholder="Usar a alíquota destacada" />
-              <span className="text-xs font-normal text-muted-foreground">Opcional. Preencha somente se o responsável fiscal indicar uma alíquota diferente para compor a base.</span>
+              <span className="text-xs font-normal text-muted-foreground">
+                {zeroHighlight(values)
+                  ? "O ICMS será destacado a 0%. A base será calculada com esta alíquota. Confirme os dois percentuais e o cBenef com o fiscal."
+                  : "Opcional. Preencha somente se o responsável fiscal indicar uma alíquota diferente para compor a base."}
+              </span>
             </label>
           )}
           {ownReduction && !values.prArt459 ? (

@@ -601,6 +601,7 @@ export type NfeDocumentPlan = {
     international_totals?: InternationalTotals;
     international_allocated?: InternationalTotals;
     manual_shared_costs?: NfeSharedCosts;
+    item_expense_totals?: Record<string, string>;
     customs_value?: string;
     shared_costs?: string;
     planned_value?: string;
@@ -647,6 +648,7 @@ export type NfeDocumentPlanState = {
 };
 
 export type CreateNfeDocumentPlanPayload = {
+  item_expense_totals?: Record<string, string>;
   duimp_snapshot_id: string;
   additional_costs: NfeSharedCosts;
   international_totals?: InternationalTotals;
