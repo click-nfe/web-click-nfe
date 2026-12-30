@@ -51,7 +51,17 @@ function parsePayload(value: unknown): CreateNfeDocumentPlanPayload | null {
     }
   }
 
+  const totals: Record<string, string> = {};
+  if (value.item_expense_totals !== undefined) {
+    if (!isObject(value.item_expense_totals) || !Object.keys(value.item_expense_totals).length) return null;
+    for (const [key, amount] of Object.entries(value.item_expense_totals)) {
+      if (!/^\d{1,12}$/.test(key) || typeof amount !== "string" || !/^\d{1,13}(?:\.\d{1,2})?$/.test(amount)) return null;
+      totals[key] = amount;
+    }
+  }
+
   return {
+    ...(Object.keys(totals).length ? { item_expense_totals: totals } : {}),
     ...(Object.keys(international).length ? { international_totals: international } : {}),
     duimp_snapshot_id: value.duimp_snapshot_id.trim(),
     additional_costs: additionalCosts,
