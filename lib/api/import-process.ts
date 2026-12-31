@@ -260,6 +260,20 @@ export type NfeItemRuleCandidate = {
   cfop: string;
 };
 
+export type NfeItemRuleOption = {
+  id: string;
+  name: string;
+  revision: number;
+  import_purpose: ImportPurpose;
+  item_selection_only: boolean;
+  cfop: string;
+  icms_cst: string | null;
+  icms_csosn: string | null;
+  icms_rate: string | number | null;
+  icms_gross_up_rate: string | number | null;
+  icms_benefit_code: string | null;
+};
+
 export type NfeItemClassification = {
   duimp_item_number: string;
   source?: string | null;
@@ -278,6 +292,7 @@ export type NfeItemClassification = {
     active: boolean;
     revision: number;
     applied_revision: number | null;
+    explicit_rule?: boolean;
   } | null;
   status: NfeItemClassificationStatus;
   rule_candidates: NfeItemRuleCandidate[];
@@ -286,6 +301,7 @@ export type NfeItemClassification = {
 };
 
 export type NfeItemClassificationState = {
+  rule_options_by_ncm?: Record<string, NfeItemRuleOption[]>;
   process_id: string;
   snapshot_id: string;
   items: NfeItemClassification[];
@@ -304,7 +320,8 @@ export type SaveNfeItemClassificationsPayload = {
   items: Array<{
     duimp_item_number: string;
     import_purpose: ImportPurpose;
-    tax_rule_id?: string;
+    tax_rule_id?: string | null;
+    tax_rule_revision?: number;
   }>;
 };
 

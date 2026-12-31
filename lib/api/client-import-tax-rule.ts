@@ -11,6 +11,7 @@ export type TaxRegime = "1" | "2" | "3";
 export type NcmScopeType = "all" | "prefix" | "exact";
 
 export type ImportTaxConfiguration = {
+  item_selection_only?: boolean;
   cfop: string;
   icms_origin: string;
   icms_cst?: string;
@@ -93,6 +94,7 @@ export type ClientImportTaxRuleDiagnostic = ClientImportTaxRule & {
 };
 
 export type ClientImportTaxRuleDiagnostics = {
+  supports_item_selection_only?: boolean;
   items: ClientImportTaxRuleDiagnostic[];
   conflicts: Array<{ rules: TaxRuleConflict[] }>;
   summary: {

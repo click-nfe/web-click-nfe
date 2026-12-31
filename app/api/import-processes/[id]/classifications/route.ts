@@ -44,7 +44,11 @@ function parsePayload(value: unknown): SaveNfeItemClassificationsPayload | null 
       !item.duimp_item_number.trim() ||
       typeof item.import_purpose !== "string" ||
       !purposes.has(item.import_purpose as ImportPurpose) ||
-      (item.tax_rule_id !== undefined && typeof item.tax_rule_id !== "string")
+      (item.tax_rule_id != null &&
+        (typeof item.tax_rule_id !== "string" || !item.tax_rule_id.trim())) ||
+      (item.tax_rule_revision !== undefined &&
+        (!item.tax_rule_id || typeof item.tax_rule_revision !== "number" ||
+          !Number.isSafeInteger(item.tax_rule_revision) || item.tax_rule_revision < 1))
     ) {
       return null;
     }
@@ -54,9 +58,8 @@ function parsePayload(value: unknown): SaveNfeItemClassificationsPayload | null 
     items.push({
       duimp_item_number: itemNumber,
       import_purpose: item.import_purpose as ImportPurpose,
-      ...(typeof item.tax_rule_id === "string" && item.tax_rule_id.trim()
-        ? { tax_rule_id: item.tax_rule_id.trim() }
-        : {}),
+      ...(item.tax_rule_id !== undefined && { tax_rule_id: item.tax_rule_id?.trim() ?? null }),
+      ...(item.tax_rule_revision !== undefined && { tax_rule_revision: item.tax_rule_revision }),
     });
   }
 

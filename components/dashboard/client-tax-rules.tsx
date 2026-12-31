@@ -74,6 +74,7 @@ const scopeLabels: Record<NcmScopeType, string> = {
 };
 
 const mismatchLabels: Record<string, string> = {
+  item_selection_only: "somente por item",
   issuer_state: "UF emitente diferente",
   import_purpose: "finalidade diferente",
   import_modality: "modalidade diferente",
@@ -135,6 +136,7 @@ type RuleFormValues = {
   effectiveFrom: string;
   effectiveUntil: string;
   active: boolean;
+  itemSelectionOnly: boolean;
   cfop: string;
   icmsOrigin: string;
   icmsCode: string;
@@ -200,6 +202,7 @@ function formValues(
     effectiveFrom: rule?.effective_from ?? "",
     effectiveUntil: rule?.effective_until ?? "",
     active: rule?.active ?? true,
+    itemSelectionOnly: configuration?.item_selection_only ?? false,
     cfop: String(configuration?.cfop ?? "3102"),
     icmsOrigin: String(configuration?.icms_origin ?? "1"),
     icmsCode: taxRegime === "1"
@@ -286,6 +289,7 @@ function acceptsArt459(values: RuleFormValues) {
 
 function RuleForm({
   client,
+  supportsItemSelection,
   profile,
   rule,
   onCancel,
@@ -293,6 +297,7 @@ function RuleForm({
   embedded = false,
 }: {
   client: ClientRecord;
+  supportsItemSelection: boolean;
   profile: ClientFiscalProfile | null;
   rule: ClientImportTaxRule | null;
   onCancel: () => void;
@@ -467,6 +472,8 @@ function RuleForm({
       icms_origin: values.icmsOrigin,
       icms_tax_treatment_confirmed: values.taxTreatmentConfirmed,
     };
+    if (values.itemSelectionOnly) configuration.item_selection_only = true;
+    else delete configuration.item_selection_only;
     if (values.benefitCode.trim()) configuration.icms_benefit_code = values.benefitCode.trim();
     else delete configuration.icms_benefit_code;
     if (values.prArt459) configuration.icms_pr_art459 = true;
@@ -541,7 +548,9 @@ function RuleForm({
         await onSaved("Regra de ICMS atualizada. A nova revisão já está disponível para os próximos itens.");
       } else {
         await createClientImportTaxRule(client.id, payload);
-        await onSaved("Regra de ICMS criada e incluída na resolução automática.");
+        await onSaved(!values.active ? "Regra de ICMS criada como inativa."
+          : values.itemSelectionOnly ? "Regra de ICMS criada para seleção por item na etapa 4."
+          : "Regra de ICMS criada e incluída na resolução automática.");
       }
     } catch (submitError) {
       setError(apiErrorMessage(submitError));
@@ -645,6 +654,20 @@ function RuleForm({
             <input type="checkbox" checked={values.active} onChange={(event) => setValue("active", event.target.checked)} className="size-4 accent-primary" />
             Regra ativa
           </label>
+          {supportsItemSelection ? (
+            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border px-4 py-3 text-sm md:col-span-2 xl:col-span-4">
+              <input type="checkbox" checked={values.itemSelectionOnly}
+                onChange={(event) => setValue("itemSelectionOnly", event.target.checked)}
+                className="mt-0.5 size-4 shrink-0 accent-primary" />
+              <span>
+                <span className="font-semibold">Somente por item</span>
+                <span className="mt-1 block text-xs text-muted-foreground">
+                  Quando ativa, esta regra só será usada nos itens em que você a escolher na etapa 4.
+                  Use para exceções entre produtos da mesma NCM.
+                </span>
+              </span>
+            </label>
+          ) : null}
         </fieldset>
 
         <fieldset className="grid gap-5 md:grid-cols-2 xl:grid-cols-4" disabled={saving}>
@@ -819,7 +842,9 @@ function RuleCard({
             <span className="rounded-full border border-border px-3 py-1.5">{purposeLabels[rule.import_purpose]}</span>
             <span className="rounded-full border border-border px-3 py-1.5">{rule.import_modality ? modalityLabels[rule.import_modality] : "Todas as modalidades"}</span>
             <span className="rounded-full border border-border px-3 py-1.5">{rule.tax_regime ? regimeLabels[rule.tax_regime] : "Regimes com CST (CRT 2 e 3)"}</span>
-            <span className="rounded-full border border-border px-3 py-1.5">Prioridade {rule.priority}</span>
+            <span className="rounded-full border border-border px-3 py-1.5">
+              {configuration.item_selection_only ? "Somente por item" : `Prioridade ${rule.priority}`}
+            </span>
           </div>
           <dl className="mt-5 grid gap-4 text-sm sm:grid-cols-2 xl:grid-cols-5">
             <div><dt className="text-xs text-muted-foreground">Escopo de NCM</dt><dd className="mt-1 font-medium">{scopeDescription(rule)}</dd></div>
@@ -1009,6 +1034,7 @@ export function ClientTaxRules({ client }: { client: ClientRecord }) {
       >
         {editing !== undefined ? (
           <RuleForm
+            supportsItemSelection={data?.supports_item_selection_only === true}
             key={editing?.id ?? "new"}
             client={client}
             profile={profile ?? null}
