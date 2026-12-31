@@ -6,10 +6,19 @@ export type PrReference = DocumentFigures & {
 };
 
 export type PrCommand = { updated_at: string } & (
-  | { action: "preview"; reference: PrReference }
+  | { action: "preview"; reference: PrReference; reason?: never }
   | { action: "apply"; reference: PrReference; reason: string }
   | { action: "undo"; reason: string }
 );
+
+export function buildPrCommand(action: PrCommand["action"], updated_at: string, input: string, duimp: string, reason: string): PrCommand {
+  if (action === "undo") return { action, updated_at, reason: reason.trim() };
+  const reference = parsePrReference(input, duimp);
+  // A justificativa só é solicitada após a comparação. A API valida seu
+  // tamanho quando a chave é enviada, mesmo em uma simulação sem gravação.
+  if (action === "preview") return { action, updated_at, reference };
+  return { action, updated_at, reference, reason: reason.trim() };
+}
 
 function money(input: string, line: number) {
   if (!/^(?:[0-9]{1,13}|[0-9]{1,3}(?:\.[0-9]{3})+),[0-9]{2}$/.test(input)) {
