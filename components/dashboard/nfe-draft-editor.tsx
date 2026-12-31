@@ -1,6 +1,7 @@
 "use client";
 
 import { CarrierPicker } from "@/components/dashboard/carriers";
+import { PrReconciliation } from "@/components/dashboard/pr-reconciliation";
 import { carrierFields, type Carrier } from "@/lib/carriers";
 
 import {
@@ -685,7 +686,25 @@ export function NfeDraftEditor({ processId, draftId }: { processId: string; draf
             <ReviewedParty reviewed={request.data.reviewedRecipient} values={values} setValue={setValue} />}
           {activeTab === "parties" ? <PartiesTab values={values} setValue={setValue} issues={issues} issuer={issuer} registrationDate={text(duimp.registration_date)} saving={saving} /> : null}
           {activeTab === "items" ? <ItemsTab values={values} setItem={setItem} issues={issues} /> : null}
-          {activeTab === "taxes" ? <TaxesTab values={values} setValue={setValue} setItem={setItem} issues={issues} /> : null}
+          {activeTab === "taxes" && <>
+            <PrReconciliation
+              key={request.data.draft.updated_at}
+              detail={request.data}
+              dirty={JSON.stringify(values) !== JSON.stringify(editorState(request.data))}
+              busy={saving}
+              setBusy={setSaving}
+              onSaved={async message => {
+                await reload();
+                setServerIssues([]);
+                setActionError(null);
+                setSuccess(message);
+                localStorage.setItem("click-nfe:draft-updated", JSON.stringify({ draftId, at: Date.now() }));
+              }}
+            />
+            <fieldset disabled={!!payload.pr_reconciliation || saving} className="min-w-0">
+              <TaxesTab values={values} setValue={setValue} setItem={setItem} issues={issues} />
+            </fieldset>
+          </>}
           {activeTab === "import" ? <ImportTab values={values} setValue={setValue} setItem={setItem} issues={issues} duimp={duimp} /> : null}
           {activeTab === "transport" ? <TransportTab onSelect={selectCarrier} values={values} setValue={setValue} issues={issues} /> : null}
           {activeTab === "additional" ? <AdditionalTab values={values} setValue={setValue} issues={issues} /> : null}
