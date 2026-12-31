@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Calculator, CheckCircle2 } from "lucide-react";
 import type { NfeDraftDetail, NfeDraftItem } from "@/lib/api/import-process";
-import { parsePrReference, type PrCommand } from "@/lib/pr-reconciliation";
+import { buildPrCommand, type PrCommand } from "@/lib/pr-reconciliation";
 import { bffErrorMessage, apiFieldErrors } from "@/lib/bff/client";
 import { updateNfeDraft } from "@/lib/bff/import-process";
 
@@ -81,9 +81,7 @@ export function PrReconciliation({ detail, busy, setBusy, dirty, onSaved }: Prop
     setBusy(true);
     setError("");
     try {
-      const updated_at = draft.updated_at;
-      const command: PrCommand = action === "undo" ? { action, updated_at, reason }
-        : { action, updated_at, reference: parsePrReference(input, duimp), reason };
+      const command = buildPrCommand(action, draft.updated_at, input, duimp, reason);
       const result = await updateNfeDraft(draft.id, { pr_reconciliation: command });
       if (action === "preview") {
         if (!result.draft?.fiscal_payload?.pr_reconciliation) throw new Error("Prévia indisponível. Atualize a página.");
