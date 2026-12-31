@@ -511,6 +511,7 @@ export type NfeDraftValidation = {
 };
 
 export type UpdateNfeDraftPayload = {
+  pr_reconciliation?: import("@/lib/pr-reconciliation").PrCommand;
   document?: {
     print_type?: "1" | "2";
     operation_nature?: string | null;
