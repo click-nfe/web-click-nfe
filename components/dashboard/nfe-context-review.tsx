@@ -14,6 +14,7 @@ import Link from "next/link";
 import { FormEvent, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
 
+import { applyPurpose, classificationPayload, initialChoices, ruleLabel, ruleOptions, type ItemChoice } from "@/lib/item-rule-selection";
 import { Sheet } from "@/components/ui/sheet";
 import { NfeSectionHeader } from "@/components/dashboard/nfe-section-header";
 import { ExporterContextFields } from "@/components/dashboard/exporter-context-fields";
@@ -422,8 +423,8 @@ function NfeItemClassificationSection({
       </section>
 
       {data ? (
-        <Sheet open={sheetOpen} onOpenChange={setSheetOpen} title="Classificar itens da DUIMP" description="Defina a finalidade. A API selecionará a regra mais específica e bloqueará empates de prioridade.">
-          {sheetOpen ? <ItemClassificationForm processId={processId} snapshotId={snapshotId} state={data} onCancel={() => setSheetOpen(false)} onSaved={async (saved) => { await mutate(saved, { revalidate: false }); setSheetOpen(false); await onWorkflowChange(); }} /> : null}
+        <Sheet open={sheetOpen} onOpenChange={setSheetOpen} title="Classificar itens da DUIMP" description="Defina a finalidade de cada item. Use a seleção automática ou escolha uma regra específica para as exceções.">
+          {sheetOpen ? <ItemClassificationForm key={snapshotId} processId={processId} state={data} onCancel={() => setSheetOpen(false)} onSaved={async (saved) => { await mutate(saved, { revalidate: false }); setSheetOpen(false); await onWorkflowChange(); }} /> : null}
         </Sheet>
       ) : null}
     </>
@@ -438,7 +439,9 @@ function ClassificationRow({ item }: { item: NfeItemClassification }) {
       <td className="px-6 py-4 font-mono text-xs">{item.ncm || "—"}</td>
       <td className="px-6 py-4">{item.import_purpose ? purposeLabels[item.import_purpose] : "—"}</td>
       <td className="px-6 py-4 font-mono text-xs">{item.cfop || "—"}</td>
-      <td className="max-w-52 px-6 py-4">{item.source === "simplified" ? "Emissão simplificada" : item.tax_rule?.name ?? "—"}</td>
+      <td className="max-w-52 px-6 py-4">{item.source === "simplified" ? "Emissão simplificada" : item.tax_rule?.name ?? "—"}
+        {item.tax_rule?.explicit_rule && <p className="mt-1 text-xs font-semibold text-sage-strong">Escolhida por item · Rev. {item.tax_rule.applied_revision}</p>}
+      </td>
       <td className="px-6 py-4"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${ready ? "bg-sage-soft text-sage-strong" : "bg-amber-100 text-amber-800 dark:bg-amber-950/55 dark:text-amber-200"}`}>{statusLabels[item.status]}</span></td>
     </tr>
   );
@@ -446,39 +449,38 @@ function ClassificationRow({ item }: { item: NfeItemClassification }) {
 
 function ItemClassificationForm({
   processId,
-  snapshotId,
   state,
   onCancel,
   onSaved,
 }: {
   processId: string;
-  snapshotId: string;
   state: NfeItemClassificationState;
   onCancel: () => void;
   onSaved: (state: NfeItemClassificationState) => Promise<void>;
 }) {
-  const [purposes, setPurposes] = useState<Record<string, ImportPurpose | "">>(() => Object.fromEntries(state.items.map((item) => [item.duimp_item_number, item.import_purpose ?? ""])));
+  const [choices, setChoices] = useState(() => initialChoices(state.items));
   const [bulkPurpose, setBulkPurpose] = useState<ImportPurpose | "">("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  function updateChoice(number: string, change: Partial<ItemChoice>) {
+    setChoices((current) => ({ ...current, [number]: { ...current[number], ...change } }));
+    setError(null);
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const missing = state.items.filter((item) => !purposes[item.duimp_item_number]);
-    if (missing.length) {
-      setError(`Defina a finalidade de ${missing.length} item(ns) antes de aplicar as regras.`);
+    let payload;
+    try {
+      payload = classificationPayload(state, choices);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Revise as regras dos itens.");
       return;
     }
     setSaving(true);
     setError(null);
     try {
-      const saved = await saveNfeItemClassifications(processId, {
-        duimp_snapshot_id: snapshotId,
-        items: state.items.map((item) => ({
-          duimp_item_number: item.duimp_item_number,
-          import_purpose: purposes[item.duimp_item_number] as ImportPurpose,
-        })),
-      });
+      const saved = await saveNfeItemClassifications(processId, payload);
       await onSaved(saved);
     } catch (requestError) {
       setError(bffErrorMessage(requestError));
@@ -489,21 +491,82 @@ function ItemClassificationForm({
 
   return (
     <form onSubmit={submit} className="mt-7 space-y-5">
-      <div className="rounded-2xl border border-border bg-muted/40 p-4">
-        <label><span className="field-label">Aplicar a todos os itens</span><div className="flex flex-col gap-2 sm:flex-row"><select className="field-input" value={bulkPurpose} onChange={(event) => setBulkPurpose(event.target.value as ImportPurpose | "")}><option value="">Selecione uma finalidade</option>{Object.entries(purposeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><button type="button" className="button button-secondary shrink-0" disabled={!bulkPurpose} onClick={() => setPurposes(Object.fromEntries(state.items.map((item) => [item.duimp_item_number, bulkPurpose])))}>Aplicar em todos</button></div></label>
-      </div>
+      <fieldset disabled={saving} className="min-w-0 space-y-4">
+        <div className="flex flex-col gap-2 rounded-2xl border border-border bg-muted/40 p-4 sm:flex-row sm:items-end">
+          <label className="flex-1">
+            <span className="field-label">Finalidade em lote</span>
+            <select className="field-input" value={bulkPurpose} onChange={(event) => setBulkPurpose(event.target.value as ImportPurpose)}>
+              <option value="">Selecione uma finalidade</option>
+              {Object.entries(purposeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <button type="button" className="button button-secondary shrink-0" disabled={!bulkPurpose}
+            onClick={() => {
+              if (bulkPurpose) setChoices(applyPurpose(choices, bulkPurpose));
+              setError(null);
+            }}>Aplicar em todos</button>
+        </div>
 
-      <div className="space-y-3">
-        {state.items.map((item) => (
-          <div key={item.duimp_item_number} className="rounded-2xl border border-border p-4">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-              <div className="min-w-0"><p className="font-semibold">Item {item.duimp_item_number} · NCM {item.ncm || "não informado"}</p><p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{item.description || item.product_code || "Sem descrição"}</p><p className="mt-1 text-xs text-muted-foreground">Código DUIMP: {item.product_code || "não informado"} · Partnumber: {item.part_numbers?.length > 1 ? item.part_numbers.join(" · ") : item.part_number || "não informado"}</p>{item.tax_rule ? <p className="mt-2 text-xs text-sage-strong">Regra atual: {item.tax_rule.name} · CFOP {item.cfop}</p> : null}</div>
-              <label className="w-full shrink-0 sm:w-64"><span className="field-label">Finalidade *</span><select className="field-input" value={purposes[item.duimp_item_number] ?? ""} onChange={(event) => setPurposes((current) => ({ ...current, [item.duimp_item_number]: event.target.value as ImportPurpose }))} required><option value="">Selecione</option>{Object.entries(purposeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        {state.items.map((item) => {
+          const number = item.duimp_item_number;
+          const choice = choices[number];
+          const { options, selected, needsReview } = ruleOptions(state, item, choice);
+          const simplified = item.source === "simplified" && choice.purpose === item.import_purpose;
+          const showRules = state.rule_options_by_ncm && choice.purpose && (options.length > 0 || needsReview);
+          const samePurpose = choice.purpose === item.import_purpose;
+          return (
+            <div key={number} className="min-w-0 rounded-2xl border border-border p-4">
+              <p className="font-semibold">Item {number} · NCM {item.ncm || "não informado"}</p>
+              <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{item.description || item.product_code || "Sem descrição"}</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Código DUIMP: {item.product_code || "não informado"} · Partnumber: {item.part_numbers?.length ? item.part_numbers.join(" · ") : item.part_number || "não informado"}
+              </p>
+              {item.tax_rule && <p className="mt-2 text-xs text-sage-strong">Regra atual: {item.tax_rule.name} · CFOP {item.cfop}</p>}
+              <div className="mt-4 grid gap-3 sm:grid-cols-5">
+                <label className="min-w-0 sm:col-span-2">
+                  <span className="field-label">Finalidade *</span>
+                  <select className="field-input w-full" value={choice.purpose} required
+                    aria-label={`Finalidade do item ${number}`}
+                    onChange={(event) => updateChoice(number, { purpose: event.target.value as ImportPurpose | "" })}>
+                    <option value="">Selecione</option>
+                    {Object.entries(purposeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </label>
+                {showRules ? (
+                  <label className="min-w-0 sm:col-span-3">
+                    <span className="field-label">Regra de ICMS</span>
+                    <select className="field-input w-full truncate" aria-label={`Regra de ICMS do item ${number}`}
+                      value={needsReview ? "review" : selected?.id ?? ""} aria-invalid={needsReview}
+                      onChange={(event) => {
+                        const rule = options.find((option) => option.id === event.target.value);
+                        updateChoice(number, { rule: rule ? { id: rule.id, revision: rule.revision } : null });
+                      }}>
+                      {needsReview && <option disabled value="review">Revise a seleção anterior</option>}
+                      <option value="">{simplified ? "Manter emissão simplificada" : "Automática"}</option>
+                      {options.map((option) => <option key={option.id} value={option.id}>{ruleLabel(option)}</option>)}
+                    </select>
+                  </label>
+                ) : null}
+              </div>
+              {needsReview ? (
+                <p className="mt-3 text-sm text-destructive">A regra escolhida mudou ou não se aplica mais. Selecione novamente para continuar.</p>
+              ) : selected ? (
+                <p className="mt-3 break-words rounded-xl bg-sage-soft p-3 text-xs text-sage-strong">{ruleLabel(selected)}</p>
+              ) : state.rule_options_by_ncm && choice.purpose && !simplified && !options.some((rule) => !rule.item_selection_only) ? (
+                <p className="mt-3 text-xs text-amber-800 dark:text-amber-300">
+                  {options.length ? "Escolha uma regra por item. Não há regra automática para esta finalidade." : "Sem regra compatível. O item ficará pendente."}
+                </p>
+              ) : null}
+              {samePurpose && !selected && item.rule_candidates.length > 0 && (
+                <div className="mt-3 rounded-xl bg-amber-500/5 p-3 text-xs text-amber-800 dark:text-amber-300">
+                  <p className="font-semibold">Regras próximas, mas não aplicáveis:</p>
+                  {item.rule_candidates.map((candidate) => <p key={candidate.id} className="mt-1">{candidate.name}: {candidate.mismatch_reasons.map((reason) => mismatchLabels[reason] ?? reason).join(", ")}</p>)}
+                </div>
+              )}
             </div>
-            {item.rule_candidates.length ? <div className="mt-3 rounded-xl bg-amber-500/5 p-3 text-xs text-amber-800 dark:text-amber-300"><p className="font-semibold">Regras próximas, mas não aplicáveis:</p>{item.rule_candidates.map((candidate) => <p key={candidate.id} className="mt-1">{candidate.name}: {candidate.mismatch_reasons.map((reason) => mismatchLabels[reason] ?? reason).join(", ")}</p>)}</div> : null}
-          </div>
-        ))}
-      </div>
+          );
+        })}
+      </fieldset>
 
       {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
       <div className="flex justify-end gap-3 border-t border-border pt-5"><button type="button" className="button button-secondary" onClick={onCancel} disabled={saving}>Cancelar</button><button type="submit" className="button button-primary" disabled={saving}>{saving ? <LoaderCircle className="animate-spin" size={16} /> : <Save size={16} />}{saving ? "Aplicando regras..." : "Salvar e aplicar regras"}</button></div>
