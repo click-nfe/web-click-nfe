@@ -1,0 +1,157 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { CheckCircle2, Download, FileSignature, ShieldCheck } from "lucide-react";
+import { inspect, signLocally, type Review } from "@/lib/local-nfe-sign";
+import { formatCnpj } from "@/lib/client-display";
+
+type Action = "review" | "preview" | "xml" | "complete";
+
+export function SignatureReview() {
+  const token = useRef("");
+  const input = useRef<HTMLInputElement>(null);
+  const password = useRef<HTMLInputElement>(null);
+  const [code, setCode] = useState("");
+  const [data, setData] = useState<Review>();
+  const [busy, setBusy] = useState(false);
+  const [approved, setApproved] = useState(false);
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState("");
+  const info = data && inspect(data);
+
+  useEffect(() => {
+    if (!token.current) {
+      token.current = location.hash.slice(1);
+      history.replaceState(history.state, "", location.pathname);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!data) return;
+    const timer = setTimeout(() => {
+      setData(undefined);
+      setCode("");
+      setApproved(false);
+      setError("Convite expirado. Solicite outro link ao operador.");
+    }, Math.max(0, Date.parse(data.expires_at) - Date.now()));
+    return () => clearTimeout(timer);
+  }, [data]);
+
+  async function act(action: Action) {
+    setError("");
+    setBusy(true);
+    try {
+      if (!/^[\w-]{43}$/.test(token.current)) throw new Error("Abra novamente o link completo recebido do operador.");
+      let proof: { cert: string; signature: string } | undefined;
+      if (action === "complete") {
+        const file = input.current?.files?.[0];
+        if (!file || !data || !approved || !password.current) throw new Error("Confira a NF-e e selecione o arquivo A1.");
+        try {
+          proof = await signLocally(data, file, password.current.value);
+        } finally {
+          if (password.current) password.current.value = "";
+          if (input.current) input.current.value = "";
+        }
+      }
+      const response = await fetch("/api/sign-links/" + action, {
+        method: "POST", cache: "no-store", credentials: "omit", redirect: "error",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: token.current, code, ...proof }),
+        signal: AbortSignal.timeout(50000),
+      });
+      if (!response.ok) {
+        if (response.status === 403) {
+          setCode(""); setData(undefined); setApproved(false);
+        }
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.message || "Consulte a situação da nota com o operador.");
+      }
+      if (action === "review") {
+        const review: Review = await response.json();
+        inspect(review);
+        setData(review);
+      } else if (action === "complete") {
+        if (!(await response.json()).signed) throw new Error("Confirme o resultado com o operador.");
+        setDone(true); setData(undefined); setCode(""); token.current = "";
+      } else {
+        const url = URL.createObjectURL(await response.blob());
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = action === "xml" ? "Previa-NFe.xml" : "Previa-DANFE.pdf";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+      }
+    } catch (err) {
+      setError(err instanceof Error && err.name === "Error" ? err.message : "Conexão interrompida. Confirme o resultado com o operador.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="mx-auto max-w-2xl px-4 py-10 sm:py-16">
+      <div className="mb-7 flex items-center gap-3 font-display text-2xl font-bold">
+        <FileSignature aria-hidden className="text-primary" />click nfe
+      </div>
+      <section className="surface-card p-6 sm:p-9" aria-busy={busy}>
+        <p className="mb-2 text-xs font-bold tracking-widest text-primary">ASSINATURA DE NF-e</p>
+        {done ? (
+          <div role="status">
+            <CheckCircle2 className="my-4 text-primary" size={36} />
+            <h1 className="font-display text-3xl font-bold">Assinatura concluída</h1>
+            <p className="mt-3">O operador já pode conferir a nota. A autorização pela SEFAZ é uma etapa separada.</p>
+          </div>
+        ) : !info || !data ? (
+          <>
+            <h1 className="font-display text-3xl font-bold">Confira sua nota</h1>
+            <p className="mt-3 text-muted-foreground">Digite o código de oito dígitos enviado pelo operador. Não compartilhe seu certificado nem a senha.</p>
+            <label className="field-label mt-6 block">Código de acesso
+              <input className="field-input mt-2 tracking-widest" autoComplete="one-time-code" inputMode="numeric"
+                maxLength={8} value={code} disabled={busy} onChange={e => setCode(e.target.value.replace(/\D/g, ""))} />
+            </label>
+            <button className="button button-primary mt-5 w-full" onClick={() => act("review")} disabled={busy || code.length !== 8}>
+              {busy ? "Conferindo…" : "Acessar NF-e"}
+            </button>
+          </>
+        ) : (
+          <>
+            <h1 className="font-display text-3xl font-bold">NF-e nº {info.number} · Série {info.series}</h1>
+            <p className="mt-2 text-sm text-muted-foreground">
+              {info.test ? "Homologação · Sem valor fiscal" : "Produção"} · XML v{data.version} · Link válido até {new Date(data.expires_at).toLocaleTimeString("pt-BR")}
+            </p>
+            <dl className="my-5 space-y-3 rounded-2xl border border-border p-4 text-sm">
+              {[["Emitente", info.name], ["CNPJ", formatCnpj(info.cnpj)], ["Fornecedor", info.supplier],
+                ["Total da nota", info.amount], ["Chave", data.key]].map(([key, value]) => (
+                <div key={key} className="flex flex-wrap justify-between gap-1">
+                  <dt className="text-muted-foreground">{key}</dt><dd className="break-all font-semibold">{value}</dd>
+                </div>
+              ))}
+            </dl>
+            <div className="flex flex-wrap gap-2">
+              <button className="button button-secondary" disabled={busy} onClick={() => act("preview")}><Download size={16} />Prévia do DANFE</button>
+              <button className="button button-secondary" disabled={busy} onClick={() => act("xml")}><Download size={16} />XML sem assinatura</button>
+            </div>
+            <div className="my-5 flex items-start gap-2 rounded-2xl bg-sage-soft p-4 text-sm text-sage-strong">
+              <ShieldCheck size={20} className="shrink-0" />
+              <p>O arquivo A1 e a senha ficam neste computador. A Click recebe a assinatura e o certificado público para montar o XML assinado.</p>
+            </div>
+            <label className="field-label block">Certificado A1 (.pfx ou .p12)
+              <input className="field-input mt-2 text-sm" type="file" accept=".pfx,.p12" ref={input} disabled={busy} />
+            </label>
+            <label className="field-label mt-4 block">Senha do certificado
+              <input className="field-input mt-2" type="password" autoComplete="off" ref={password} disabled={busy} />
+            </label>
+            <label className="mt-5 flex items-start gap-3 text-sm">
+              <input className="mt-1" type="checkbox" checked={approved} disabled={busy} onChange={e => setApproved(e.target.checked)} />
+              Conferi os dados e autorizo a assinatura desta NF-e. A nota ainda não será transmitida à SEFAZ.
+            </label>
+            <button className="button button-primary mt-5 w-full" disabled={!approved || busy} onClick={() => act("complete")}>
+              <FileSignature size={18} />{busy ? "Aguarde…" : "Assinar esta NF-e"}
+            </button>
+          </>
+        )}
+        {error && <p role="alert" className="mt-4 text-sm text-destructive">{error}</p>}
+      </section>
+    </main>
+  );
+}

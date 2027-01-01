@@ -4,6 +4,7 @@ import { AlertTriangle, CheckCircle2, Download, FileSignature, LoaderCircle, Shi
 import Link from "next/link";
 import { useState } from "react";
 
+import { NfeSignLink } from "@/components/dashboard/nfe-sign-link";
 import { useClientIssuanceReadiness } from "@/components/dashboard/client-issuance-readiness";
 import { useDashboardSession } from "@/components/dashboard/dashboard-session-context";
 import { xmlIsCurrent } from "@/components/dashboard/nfe-child-xml";
@@ -108,7 +109,7 @@ export function NfeChildSignPanel({
         {!canAdminSign && !allSigned ? <p className="text-sm text-amber-800 dark:text-amber-300">Somente administradores podem assinar as NF-e.</p> : null}
         {!certificate && !readiness.loading && !allSigned ? (
           <p className="text-sm text-amber-800 dark:text-amber-300">
-            Ative o certificado A1 do cliente. <Link className="underline" href={`/dashboard/clientes/${clientId}?section=certificates`} target="_blank">Abrir certificados</Link>
+            Para assinar diretamente na Click, ative o A1 do cliente. <Link className="underline" href={`/dashboard/clientes/${clientId}?section=certificates`} target="_blank">Abrir certificados</Link>
           </p>
         ) : null}
         {certificate ? (
@@ -145,6 +146,10 @@ export function NfeChildSignPanel({
                   </button>
                 )}
               </div>
+              {canAdminSign && allXmlsReady && draft?.latest_xml && !signed && (
+                <NfeSignLink key={draft.latest_xml.id} draftId={draft.id} xmlId={draft.latest_xml.id}
+                  onSigned={async () => { await Promise.all([onPlanRefresh(), onWorkflowChange()]); }} />
+              )}
               {errors[document.id] ? <p className="mt-3 text-sm text-destructive" role="alert">{errors[document.id]}</p> : null}
             </article>
           );
