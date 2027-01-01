@@ -154,7 +154,7 @@ export function DashboardShell({
             <p className="text-sm font-semibold">{organization.nome}</p>
           </div>
           <div className="flex items-center gap-2">
-            <CreditBadge credits={organization.credits} />
+            <CreditBadge />
             <ThemeToggle />
           </div>
         </header>

@@ -2,7 +2,9 @@
 
 import { AlertTriangle, Download, LoaderCircle, Radio, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import useSWR from "swr";
+import useSWR, { useSWRConfig } from "swr";
+import Link from "next/link";
+import { billingPath, billingUrl } from "@/lib/billing";
 
 import { useDashboardSession } from "@/components/dashboard/dashboard-session-context";
 import { NfeCorrections } from "@/components/dashboard/nfe-corrections";
@@ -21,7 +23,8 @@ function supplierName(document: NfePlannedDocument) {
 function SefazChild({ document, onChange }: { document: NfePlannedDocument; onChange: () => Promise<unknown> }) {
   const draft = document.draft;
   const draftId = draft?.id;
-  const { user } = useDashboardSession();
+  const { user, organization } = useDashboardSession();
+  const { mutate: refresh } = useSWRConfig();
   const { data, error, mutate } = useSWR<NfeSefazStatus>(draft?.signed_xml ? nfeSefazUrl(draft.id) : null, bffFetcher, {
     revalidateOnFocus: true,
   });
@@ -58,6 +61,7 @@ function SefazChild({ document, onChange }: { document: NfePlannedDocument; onCh
         setActionError(null);
         await mutate(result, false);
         await onChangeRef.current();
+        await refresh([billingUrl, organization.id]);
       } catch (cause) {
         setActionError(bffErrorMessage(cause));
         await mutate();
@@ -66,7 +70,7 @@ function SefazChild({ document, onChange }: { document: NfePlannedDocument; onCh
       }
     }, delays[checkCount]);
     return () => window.clearTimeout(timer);
-  }, [draftId, isAdmin, data?.enabled, pending, busy, autoBusy, mutate, visibilityTick, checkCount]);
+  }, [draftId, isAdmin, data?.enabled, pending, busy, autoBusy, mutate, refresh, organization.id, visibilityTick, checkCount]);
 
   async function testConnection(environment: SefazEnvironment) {
     if (!draftId || checking || busy || autoBusy) return;
@@ -98,7 +102,7 @@ function SefazChild({ document, onChange }: { document: NfePlannedDocument; onCh
     } catch (cause) {
       setActionError(bffErrorMessage(cause));
     } finally {
-      await Promise.allSettled([mutate(), onChange()]);
+      await Promise.allSettled([mutate(), onChange(), refresh([billingUrl, organization.id])]);
       setBusy(false);
     }
   }
@@ -121,6 +125,9 @@ function SefazChild({ document, onChange }: { document: NfePlannedDocument; onCh
       {draft && status === "authorized" && data?.authorized_xml_version_id ? (
         <NfeCorrections key={draft.id} draftId={draft.id} isAdmin={isAdmin} />
       ) : null}
+      {actionError?.includes("Saldo insuficiente") && (
+        <Link href={billingPath} className="button button-secondary mt-3">Ver planos e créditos</Link>
+      )}
       {busy || autoBusy ? <p className="mt-3 flex items-center gap-2 text-sm"><LoaderCircle className="animate-spin" size={16} /> {autoBusy ? "Consultando resultado na SEFAZ..." : "Aguardando retorno..."}</p> : null}
       {pending && checkCount >= 6 && !autoBusy ? <p className="mt-3 text-sm text-amber-800 dark:text-amber-300">Acompanhamento automático pausado. Use Consultar resultado para verificar novamente.</p> : null}
       {isAdmin && draft?.signed_xml && status === "signed" ? (
