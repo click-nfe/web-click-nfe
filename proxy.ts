@@ -6,7 +6,7 @@ import { ACCESS_COOKIE, REFRESH_COOKIE } from "@/lib/auth-cookies";
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
-  if (pathname === "/assinar") {
+  if (pathname === "/assinar" || pathname === "/assinar/teste") {
     const nonce = btoa(crypto.randomUUID());
     const themeHash = createHash("sha256").update(themeScript).digest("base64");
     const csp = [
@@ -51,6 +51,7 @@ export const config = {
     "/dashboard/:path*",
     "/login",
     "/assinar",
+    "/assinar/teste",
     "/api/clients/:id/fiscal-certificates",
   ],
 };

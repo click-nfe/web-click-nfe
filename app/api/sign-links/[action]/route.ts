@@ -5,7 +5,9 @@ const invalid = () => Response.json({ message: "Solicitação inválida." }, { s
 
 // Deliberately anonymous. No access cookies or client-provided URLs are forwarded.
 export async function POST(request: Request, ctx: { params: Promise<{ action: string }> }) {
-  const { action } = await ctx.params;
+  const { action: name } = await ctx.params;
+  const test = name.startsWith("test-");
+  const action = test ? name.slice(5) : name;
   if (!["review", "preview", "xml", "complete"].includes(action)
       || !request.headers.get("content-type")?.startsWith("application/json")
       || Number(request.headers.get("content-length")) > 32768) return invalid();
@@ -17,7 +19,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ action: st
   const body = JSON.stringify(input);
   if (body.length > 32768) return invalid();
   try {
-    const result = await fetch(getApiTarget() + "/sign-links/" + action, {
+    const result = await fetch(getApiTarget() + (test ? "/sign-test/" : "/sign-links/") + action, {
       method: "POST", headers: { "Content-Type": "application/json" }, body,
       cache: "no-store", redirect: "error", signal: AbortSignal.timeout(45000),
     });
