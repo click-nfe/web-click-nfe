@@ -8,6 +8,7 @@ async function manage(request: Request) {
   const token = (await cookies()).get(ACCESS_COOKIE)?.value;
   if (!token) return Response.json({ message: "Sessão expirada." }, { headers, status: 401 });
   const post = request.method === "POST";
+  const candidates = !post && new URL(request.url).searchParams.get("view") === "candidates";
   let body: string | undefined;
   if (post) {
     if (!request.headers.get("content-type")?.startsWith("application/json")
@@ -23,7 +24,7 @@ async function manage(request: Request) {
     body = JSON.stringify({ action: input.action, id: input.id, ...(a1 ? { cnpj: input.cnpj } : {}) });
   }
   try {
-    const result = await fetch(getApiTarget() + "/sign-test/manage", {
+    const result = await fetch(getApiTarget() + (candidates ? "/sign-test/candidates" : "/sign-test/manage"), {
       method: request.method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
       body, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(30000),
     });

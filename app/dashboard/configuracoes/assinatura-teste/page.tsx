@@ -7,6 +7,7 @@ import { useDashboardSession } from "@/components/dashboard/dashboard-session-co
 import { formatCnpj, isValidCnpj } from "@/lib/client-display";
 import { testEndpoint, useSignTest } from "@/lib/use-sign-test";
 import { PilotCheck } from "./pilot-check";
+import { PilotCandidates } from "./pilot-candidates";
 
 const labels = {
   pending: "Aguardando assinatura", expired: "Convite expirado",
@@ -85,7 +86,7 @@ export default function SigningTest() {
     <h1 className="mt-2 font-display text-4xl font-semibold tracking-tight">Assinatura por link</h1>
     <p className="mt-3 max-w-2xl text-muted-foreground">Experimente o fluxo do cliente com uma nota fictícia. O teste não reserva numeração e não envia nada à SEFAZ.</p>
     <div className="mt-7 grid items-start gap-5 lg:grid-cols-[1fr_18rem]">
-      <section className="surface-card min-w-0 p-6 sm:p-8" aria-busy={busy}>
+      <section id="convite-teste" className="surface-card min-w-0 p-6 sm:p-8" aria-busy={busy}>
         <div className="flex items-center gap-3">
           <div className="rounded-full bg-sage-soft p-3 text-sage-strong">{ready ? <CheckCircle2 /> : <FileSignature />}</div>
           <h2 aria-live="polite" className="text-xl font-semibold">{invite ? labels[invite.status] : "Convite de teste"}</h2>
@@ -158,6 +159,14 @@ export default function SigningTest() {
           : "O certificado temporário é criado no navegador e não pertence à ICP-Brasil. Esta demonstração não exige um A1."}</p>
       </aside>
     </div>
+    {data.supports_candidates && <PilotCandidates key={user.id} creating={creating}
+      canSelect={creating && !busy && data.icp_ready && Boolean(data.supports_a1_test)}
+      onSelect={value => {
+        setPilot(true);
+        setCnpj(value);
+        setNotice("");
+        document.getElementById("convite-teste")?.scrollIntoView({ block: "center" });
+      }} />}
     {data.icp_ready && data.icp && <PilotCheck profile={data.icp} key={data.icp.generation} />}
   </div>;
 }
