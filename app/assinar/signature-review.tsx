@@ -16,8 +16,10 @@ export function SignatureReview({ rehearsal = false }: { rehearsal?: boolean }) 
   const [busy, setBusy] = useState(false);
   const [approved, setApproved] = useState(false);
   const [done, setDone] = useState(false);
+  const [pilotDone, setPilotDone] = useState(false);
   const [error, setError] = useState("");
   const info = data && inspect(data);
+  const pilot = rehearsal && data?.mode === "a1";
 
   useEffect(() => {
     if (!token.current) {
@@ -43,14 +45,15 @@ export function SignatureReview({ rehearsal = false }: { rehearsal?: boolean }) 
     try {
       if (!/^[\w-]{43}$/.test(token.current)) throw new Error("Abra novamente o link completo recebido do operador.");
       let proof: { cert: string; signature: string } | undefined;
-      if (action === "complete" && rehearsal) {
+      if (action === "complete" && rehearsal && !pilot) {
         if (!data || !approved) throw new Error("Confira a amostra.");
         proof = await (await import("@/lib/test-nfe-sign")).signSample(data);
       } else if (action === "complete") {
         const file = input.current?.files?.[0];
         if (!file || !data || !approved || !password.current) throw new Error("Confira a NF-e e selecione o arquivo A1.");
         try {
-          proof = await signLocally(data, file, password.current.value);
+          const sign = pilot ? (await import("@/lib/test-nfe-sign")).signPilot : signLocally;
+          proof = await sign(data, file, password.current.value);
         } finally {
           if (password.current) password.current.value = "";
           if (input.current) input.current.value = "";
@@ -71,12 +74,12 @@ export function SignatureReview({ rehearsal = false }: { rehearsal?: boolean }) 
       }
       if (action === "review") {
         const review: Review = await response.json();
-        if (rehearsal) (await import("@/lib/test-nfe-sign")).checkSample(review);
+        if (rehearsal) await (await import("@/lib/test-nfe-sign")).checkSample(review);
         else inspect(review);
         setData(review);
       } else if (action === "complete") {
         if (!(await response.json()).signed) throw new Error("Confirme o resultado com o operador.");
-        setDone(true); setData(undefined); setCode(""); token.current = "";
+        setPilotDone(pilot); setDone(true); setData(undefined); setCode(""); token.current = "";
       } else {
         const url = URL.createObjectURL(await response.blob());
         const a = document.createElement("a");
@@ -103,12 +106,14 @@ export function SignatureReview({ rehearsal = false }: { rehearsal?: boolean }) 
           <div role="status">
             <CheckCircle2 className="my-4 text-primary" size={36} />
             <h1 className="font-display text-3xl font-bold">{rehearsal ? "Teste concluído" : "Assinatura concluída"}</h1>
-            <p className="mt-3">{rehearsal ? "A Click verificou a assinatura e o XML da amostra. O operador já pode baixar o resultado. Nada foi enviado à SEFAZ." : "O operador já pode conferir a nota. A autorização pela SEFAZ é uma etapa separada."}</p>
+            <p className="mt-3">{pilotDone
+              ? "O A1 e a assinatura foram verificados. A Click descartou o XML assinado e informou o resultado ao operador. Nada foi enviado à SEFAZ."
+              : rehearsal ? "A Click verificou a assinatura e o XML da amostra. O operador já pode baixar o resultado. Nada foi enviado à SEFAZ." : "O operador já pode conferir a nota. A autorização pela SEFAZ é uma etapa separada."}</p>
           </div>
         ) : !info || !data ? (
           <>
             <h1 className="font-display text-3xl font-bold">{rehearsal ? "Confira a nota de teste" : "Confira sua nota"}</h1>
-            <p className="mt-3 text-muted-foreground">Digite o código de oito dígitos enviado pelo operador. {rehearsal ? "Você usará dados fictícios e um certificado temporário criado neste navegador." : "Não compartilhe seu certificado nem a senha."}</p>
+            <p className="mt-3 text-muted-foreground">Digite o código de oito dígitos enviado pelo operador. {rehearsal ? "Confira na próxima tela se o teste usa um certificado fictício ou o A1 da sua empresa. Não haverá envio à SEFAZ." : "Não compartilhe seu certificado nem a senha."}</p>
             <label className="field-label mt-6 block">Código de acesso
               <input className="field-input mt-2 tracking-widest" autoComplete="one-time-code" inputMode="numeric"
                 maxLength={8} value={code} disabled={busy} onChange={e => setCode(e.target.value.replace(/\D/g, ""))} />
@@ -135,7 +140,7 @@ export function SignatureReview({ rehearsal = false }: { rehearsal?: boolean }) 
               <button className="button button-secondary" disabled={busy} onClick={() => act("preview")}><Download size={16} />Prévia do DANFE</button>
               <button className="button button-secondary" disabled={busy} onClick={() => act("xml")}><Download size={16} />XML sem assinatura</button>
             </div>
-            {rehearsal ? (
+            {rehearsal && !pilot ? (
               <div className="my-5 flex items-start gap-2 rounded-2xl bg-sage-soft p-4 text-sm text-sage-strong">
                 <ShieldCheck size={20} className="shrink-0" />
                 <p>O navegador vai gerar um certificado fictício para este teste. Você não precisa do seu A1. A amostra não será transmitida à SEFAZ.</p>
@@ -143,7 +148,11 @@ export function SignatureReview({ rehearsal = false }: { rehearsal?: boolean }) 
             ) : <>
               <div className="my-5 flex items-start gap-2 rounded-2xl bg-sage-soft p-4 text-sm text-sage-strong">
                 <ShieldCheck size={20} className="shrink-0" />
-                <p>O arquivo A1 e a senha ficam neste computador. A Click recebe a assinatura e o certificado público para montar o XML assinado.</p>
+                <div>
+                  {pilot && <p className="mb-2 font-bold">A1 real · Nota fictícia, sem envio à SEFAZ</p>}
+                  <p>O arquivo A1 e a senha ficam neste computador. A Click recebe a assinatura e o certificado público para montar o XML assinado.</p>
+                  {pilot && <p className="mt-2">Confira o CNPJ acima. Este teste aceita e-CNPJ A1 da AC SERPRO RFB v5. O XML assinado é descartado após a conferência.</p>}
+                </div>
               </div>
               <label className="field-label block">Certificado A1 (.pfx ou .p12)
                 <input className="field-input mt-2 text-sm" type="file" accept=".pfx,.p12" ref={input} disabled={busy} />
@@ -154,10 +163,11 @@ export function SignatureReview({ rehearsal = false }: { rehearsal?: boolean }) 
             </>}
             <label className="mt-5 flex items-start gap-3 text-sm">
               <input className="mt-1" type="checkbox" checked={approved} disabled={busy} onChange={e => setApproved(e.target.checked)} />
-              {rehearsal ? "Conferi a amostra e quero testar a assinatura." : "Conferi os dados e autorizo a assinatura desta NF-e. A nota ainda não será transmitida à SEFAZ."}
+              {pilot ? "Conferi o CNPJ e autorizo usar meu A1 apenas para assinar esta amostra sem valor fiscal."
+                : rehearsal ? "Conferi a amostra e quero testar a assinatura." : "Conferi os dados e autorizo a assinatura desta NF-e. A nota ainda não será transmitida à SEFAZ."}
             </label>
             <button className="button button-primary mt-5 w-full" disabled={!approved || busy} onClick={() => act("complete")}>
-              <FileSignature size={18} />{busy ? "Aguarde…" : rehearsal ? "Assinar nota de teste" : "Assinar esta NF-e"}
+              <FileSignature size={18} />{busy ? "Aguarde…" : pilot ? "Assinar amostra com A1" : rehearsal ? "Assinar nota de teste" : "Assinar esta NF-e"}
             </button>
           </>
         )}
