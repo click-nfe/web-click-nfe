@@ -151,7 +151,8 @@ export function SignatureReview({ rehearsal = false }: { rehearsal?: boolean }) 
                 <div>
                   {pilot && <p className="mb-2 font-bold">A1 real · Nota fictícia, sem envio à SEFAZ</p>}
                   <p>O arquivo A1 e a senha ficam neste computador. A Click recebe a assinatura e o certificado público para montar o XML assinado.</p>
-                  {pilot && <p className="mt-2">Confira o CNPJ acima. Este teste aceita e-CNPJ A1 da AC SERPRO RFB v5. O XML assinado é descartado após a conferência.</p>}
+                  {pilot && <p className="mt-2">Use o e-CNPJ A1 do estabelecimento acima. O XML assinado é descartado após a conferência.</p>}
+                  {pilot && <p className="mt-2 text-sm">Emissoras disponíveis: {data.issuers?.join(", ") ?? "AC SERPRO RFB v5"}.</p>}
                 </div>
               </div>
               <label className="field-label block">Certificado A1 (.pfx ou .p12)

@@ -9,7 +9,7 @@ const labels = {
   eligible: "Compatível com o teste", other_issuer: "Outra certificadora",
   unknown: "Sem XML correspondente", inactive: "Sem certificado ativo",
   expired: "Certificado vencido", different_holder: "CNPJ diferente",
-  invalid: "Validação não aprovada", unavailable: "Listas indisponíveis",
+  invalid: "Validação não aprovada", unavailable: "Listas da AC indisponíveis",
 };
 type Candidate = {
   name: string; cnpj: string; issuer: string | null; until: string | null; status: keyof typeof labels;
@@ -51,7 +51,7 @@ export function PilotCandidates({ creating, canSelect, onSelect }: {
     </div>
     <p className="mt-3 max-w-3xl text-sm leading-6 text-muted-foreground">
       A Click compara o cadastro de produção com o certificado público de uma nota assinada.
-      A consulta não abre o A1 nem gera convites. O teste aceita a AC SERPRO RFB v5.
+      A consulta não abre o A1 nem gera convites. O teste exige o CNPJ exato do estabelecimento.
     </p>
     {error && <p className="mt-4 text-sm text-destructive" role="alert">Não foi possível consultar os clientes. Tente novamente.</p>}
     {data && <>

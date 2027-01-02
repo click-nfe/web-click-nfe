@@ -9,6 +9,8 @@ export type TrustSummary = {
   generation: string;
   expires_at: string;
   issuer_der: string;
+  issuers?: { name: string; issuer_der: string; expires_at: string }[];
+  unavailable?: string[];
   lists: { name: string; issued_at: string; next_update: string; records: number }[];
 };
 type TestInfo = {

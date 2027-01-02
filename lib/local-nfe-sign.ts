@@ -8,7 +8,7 @@ const text = new TextEncoder();
 const binary = (v: string) => Uint8Array.from(v, c => c.charCodeAt(0));
 const b64 = (v: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(v)));
 
-export type Review = { canonical: string; key: string; version: number; expires_at: string; mode?: "a1" | "demo" };
+export type Review = { canonical: string; key: string; version: number; expires_at: string; mode?: "a1" | "demo"; issuers?: string[] };
 
 class HolderMismatch extends Error {}
 
