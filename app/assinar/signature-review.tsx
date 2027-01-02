@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import Image from "next/image";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ArrowLeft, ArrowRight, Check, CheckCircle2, Clock3, Download, Eye, EyeOff,
+  ArrowLeft, ArrowRight, Check, CheckCircle2, ClockAlert, Download, Eye, EyeOff,
   FileCode2, FileKey2, FileSignature, FileText, KeyRound, ShieldCheck,
 } from "lucide-react";
+import { LinkCountdown, SigningFeedback } from "./signing-feedback";
 import styles from "./signature.module.css";
 import { inspect, signLocally, type Review } from "@/lib/local-nfe-sign";
 import { formatCnpj } from "@/lib/client-display";
@@ -16,31 +18,50 @@ export function SignatureReview({ rehearsal = false }: { rehearsal?: boolean }) 
   const input = useRef<HTMLInputElement>(null);
   const password = useRef<HTMLInputElement>(null);
   const [code, setCode] = useState("");
-  const [data, setData] = useState<Review>();
+  const [data, setData] = useState<Review & { deadline: number }>();
   const [busy, setBusy] = useState(false);
   const [approved, setApproved] = useState(false);
-  const [done, setDone] = useState(false);
+  const [phase, setPhase] = useState<"signing" | "verified" | "done" | null>(null);
+  const done = phase === "done";
+  const [expired, setExpired] = useState(false);
   const [pilotDone, setPilotDone] = useState(false);
   const [error, setError] = useState("");
   const [signing, setSigning] = useState(false);
-  const [fileName, setFileName] = useState("");
+  const [hasFile, setHasFile] = useState(false);
   const [reveal, setReveal] = useState(false);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const info = data && inspect(data);
 
-  function changeStep(next: boolean) {
+  const changeStep = useCallback((next: boolean) => {
     setSigning(next);
     setApproved(false);
     setReveal(false);
-    setFileName("");
+    setHasFile(false);
     setError("");
-  }
+  }, []);
+
+  const expire = useCallback(() => {
+    token.current = "";
+    setCode("");
+    setData(undefined);
+    setExpired(true);
+    changeStep(false);
+  }, [changeStep]);
 
   useEffect(() => {
-    if (!data && !done) return;
+    if (phase !== "verified") return;
+    const timer = window.setTimeout(() => {
+      setData(undefined);
+      setPhase("done");
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [phase]);
+
+  useEffect(() => {
+    if (!data && !done && !expired) return;
     titleRef.current?.focus({ preventScroll: true });
     window.scrollTo({ top: 0, behavior: "instant" });
-  }, [data, signing, done]);
+  }, [data, signing, done, expired]);
   const pilot = rehearsal && data?.mode === "a1";
 
   useEffect(() => {
@@ -50,20 +71,12 @@ export function SignatureReview({ rehearsal = false }: { rehearsal?: boolean }) 
     }
   }, []);
 
-  useEffect(() => {
-    if (!data) return;
-    const timer = setTimeout(() => {
-      setData(undefined);
-      setCode("");
-      changeStep(false);
-      setError("Convite expirado. Solicite outro link ao operador.");
-    }, Math.max(0, Date.parse(data.expires_at) - Date.now()));
-    return () => clearTimeout(timer);
-  }, [data]);
-
   async function act(action: Action) {
+    if (busy || phase || expired) return;
+    if (data && Date.now() >= data.deadline) return expire();
     setError("");
     setBusy(true);
+    if (action === "complete") setPhase("signing");
     try {
       if (!/^[\w-]{43}$/.test(token.current)) throw new Error("Abra novamente o link completo recebido do operador.");
       let proof: { cert: string; signature: string } | undefined;
@@ -77,10 +90,15 @@ export function SignatureReview({ rehearsal = false }: { rehearsal?: boolean }) 
           const sign = pilot ? (await import("@/lib/test-nfe-sign")).signPilot : signLocally;
           proof = await sign(data, file, password.current.value);
         } finally {
-          setFileName(""); setReveal(false);
+          setHasFile(false); setReveal(false);
           if (password.current) password.current.value = "";
           if (input.current) input.current.value = "";
         }
+      }
+      // Preparing the proof can outlast the invitation. Never submit a new request after expiry.
+      if (data && Date.now() >= data.deadline) {
+        setPhase(null);
+        return expire();
       }
       const response = await fetch("/api/sign-links/" + (rehearsal ? "test-" : "") + action, {
         method: "POST", cache: "no-store", credentials: "omit", redirect: "error",
@@ -102,12 +120,21 @@ export function SignatureReview({ rehearsal = false }: { rehearsal?: boolean }) 
           if (review.mode) throw new Error("Confira o convite de emissão com o operador.");
           inspect(review);
         }
-        setData(review);
+        // Keep the original expiry on both steps, even on a device with a skewed clock.
+        const now = Date.now();
+        const server = Date.parse(response.headers.get("Date") ?? "");
+        const skew = Number.isFinite(server) && Math.abs(now - server) > 3000 ? now - server : 0;
+        const deadline = Date.parse(review.expires_at) + skew;
+        if (!Number.isFinite(deadline) || deadline <= now) return expire();
+        setData({ ...review, deadline });
       } else if (action === "complete") {
-        if (!(await response.json()).signed) throw new Error("Confirme o resultado com o operador.");
-        setPilotDone(pilot); setDone(true); setData(undefined); setCode(""); token.current = "";
+        if ((await response.json()).signed !== true) throw new Error("Confirme o resultado com o operador.");
+        // An in-flight signature may be accepted before expiry but acknowledged just after it.
+        setPilotDone(pilot); setPhase("verified"); setCode(""); token.current = "";
       } else {
-        const url = URL.createObjectURL(await response.blob());
+        const file = await response.blob();
+        if (!data || Date.now() >= data.deadline) return expire();
+        const url = URL.createObjectURL(file);
         const a = document.createElement("a");
         a.href = url;
         a.download = (rehearsal ? "Teste-" : "Previa-") + (action === "xml" ? "NFe.xml" : "DANFE.pdf");
@@ -115,6 +142,7 @@ export function SignatureReview({ rehearsal = false }: { rehearsal?: boolean }) 
         setTimeout(() => URL.revokeObjectURL(url), 30000);
       }
     } catch (err) {
+      setPhase(null);
       setError(err instanceof Error && err.name === "Error" ? err.message : "Conexão interrompida. Confirme o resultado com o operador.");
     } finally {
       setBusy(false);
@@ -122,7 +150,7 @@ export function SignatureReview({ rehearsal = false }: { rehearsal?: boolean }) 
   }
 
   const heading = done ? (rehearsal ? "Teste concluído" : "Assinatura concluída")
-    : !info ? "Acesse sua nota" : signing ? (rehearsal ? "Assine a amostra" : "Assine sua nota") : "Confira a nota";
+    : expired ? "Link expirado" : !info ? "Acesse sua nota" : signing ? (rehearsal ? "Assine a amostra" : "Assine sua nota") : "Confira a nota";
   const step = done ? 3 : !info ? 0 : signing ? 2 : 1;
   const needsA1 = !rehearsal || pilot;
   const message = error && <p className={styles.error} role="alert">{error}</p>;
@@ -130,12 +158,7 @@ export function SignatureReview({ rehearsal = false }: { rehearsal?: boolean }) 
   return (
     <main className={styles.page}>
       <header className={styles.header}>
-        <div className={styles.brand}><FileSignature aria-hidden size={25} />click nfe</div>
-        <span className={styles.tag}>
-          {rehearsal ? "Teste · Sem valor fiscal" : info?.test ? "Homologação" : "Assinatura de NF-e"}
-        </span>
-      </header>
-      <div className={styles.shell} aria-busy={busy}>
+        <div className={styles.brand}><Image src="/click-nfe-logo.webp" width={40} height={40} alt="" unoptimized />click nfe</div>
         {step > 0 && <ol className={styles.steps} aria-label="Etapas da assinatura">
           {["Conferir nota", "Assinar", "Confirmação"].map((title, index) => (
             <li key={title} aria-current={step === index + 1 ? "step" : undefined}
@@ -145,9 +168,17 @@ export function SignatureReview({ rehearsal = false }: { rehearsal?: boolean }) 
             </li>
           ))}
         </ol>}
+        <div className={styles.context}>
+          <span className={styles.tag}>
+            {rehearsal ? "Teste · Sem valor fiscal" : info?.test ? "Homologação" : "Assinatura de NF-e"}
+          </span>
+          {data && phase !== "verified" && <LinkCountdown deadline={data.deadline} onExpire={expire} />}
+        </div>
+      </header>
+      <div className={styles.shell} aria-busy={busy}>
         <section className={step === 0 || done ? styles.compact : styles.card}>
           {(!info || done) && <div className={styles.seal}>
-            {done ? <CheckCircle2 size={38} aria-hidden /> : <KeyRound size={32} aria-hidden />}
+            {done ? <CheckCircle2 size={38} aria-hidden /> : expired ? <ClockAlert size={32} aria-hidden /> : <KeyRound size={32} aria-hidden />}
           </div>}
           <h1 ref={titleRef} tabIndex={-1}>{heading}</h1>
           {done ? (
@@ -160,10 +191,12 @@ export function SignatureReview({ rehearsal = false }: { rehearsal?: boolean }) 
                 <p>{rehearsal ? "Nada foi enviado à SEFAZ." : "A assinatura não envia a nota à SEFAZ. A transmissão fica a cargo do operador."} Você pode fechar esta página.</p>
               </div>
             </div>
+          ) : expired ? (
+            <p role="alert" className={styles.subtitle}>O tempo para assinar terminou. Solicite um novo link ao operador.</p>
           ) : !info || !data ? (
             <form onSubmit={e => { e.preventDefault(); if (code.length === 8 && !busy) void act("review"); }}>
-              <p className={styles.subtitle}>Digite os oito dígitos que o operador enviou separadamente do link.</p>
-              <label className={styles.label}>Código de acesso
+              <p className={styles.subtitle}>Digite a senha de 8 dígitos para acessar a nota</p>
+              <label className={styles.label}>Senha de acesso
                 <input className={styles.code} autoComplete="one-time-code" inputMode="numeric" placeholder="00000000"
                   maxLength={8} value={code} disabled={busy} onChange={e => setCode(e.target.value.replace(/\D/g, ""))} />
               </label>
@@ -207,16 +240,16 @@ export function SignatureReview({ rehearsal = false }: { rehearsal?: boolean }) 
                 <>
                   {needsA1 && <>
                     <div className={styles.hint}><ShieldCheck size={21} aria-hidden />
-                      <div>Seu arquivo e sua senha ficam neste dispositivo. A Click recebe somente a assinatura e o certificado público, além dos dados do convite.
+                      <div>A Click NFe recebe a assinatura da nota e o certificado público. Seu arquivo A1 e sua senha ficam neste dispositivo.
                         {pilot && <p><b>A1 real em nota fictícia.</b> O XML assinado será descartado. Não há envio à SEFAZ.</p>}
                         {data.issuers?.length ? <details><summary>Certificadoras disponíveis</summary>{data.issuers.join(", ")}</details> : null}
                       </div>
                     </div>
                     <label className={styles.file}>
                       <input type="file" aria-label="Certificado A1" accept=".pfx,.p12" ref={input} disabled={busy}
-                        onChange={e => setFileName(e.target.files?.[0]?.name ?? "")} />
+                        onChange={e => setHasFile(Boolean(e.target.files?.length))} />
                       <FileKey2 aria-hidden size={24} />
-                      <span><b>{fileName || "Selecionar certificado A1"}</b><small>{fileName ? "Clique para trocar o arquivo" : "Arquivo .pfx ou .p12 de até 2 MB"}</small></span>
+                      <span><b>{hasFile ? "Certificado A1 selecionado" : "Selecionar certificado A1"}</b><small>{hasFile ? "Clique para trocar o arquivo" : "Arquivo .pfx ou .p12 de até 2 MB"}</small></span>
                     </label>
                     <label className={styles.label} htmlFor="pass">Senha do certificado</label>
                     <div className={styles.password}>
@@ -234,18 +267,18 @@ export function SignatureReview({ rehearsal = false }: { rehearsal?: boolean }) 
                   </label>
                   {message}
                   <div className={styles.actions}>
-                    <button className={styles.back} disabled={busy} onClick={() => changeStep(false)}><ArrowLeft size={17} />Voltar</button>
-                    <button className={styles.primary} disabled={!approved || busy || (needsA1 && !fileName)} onClick={() => act("complete")}>
+                    <button className={styles.primary} disabled={!approved || busy || (needsA1 && !hasFile)} onClick={() => act("complete")}>
                       <FileSignature size={18} />{busy ? "Assinando…" : pilot ? "Assinar amostra com A1" : rehearsal ? "Assinar nota de teste" : "Assinar esta NF-e"}
                     </button>
+                    <button className={styles.back} disabled={busy} onClick={() => changeStep(false)}><ArrowLeft size={17} />Voltar</button>
                   </div>
                 </>
               )}
-              <p className={styles.foot}><Clock3 size={15} />Link válido até {new Date(data.expires_at).toLocaleTimeString("pt-BR")}</p>
             </>
           )}
         </section>
       </div>
+      {(phase === "signing" || phase === "verified") && <SigningFeedback verified={phase === "verified"} />}
     </main>
   );
 }
