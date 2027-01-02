@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useDashboardSession } from "@/components/dashboard/dashboard-session-context";
 import { testEndpoint, useSignTest } from "@/lib/use-sign-test";
+import { PilotCheck } from "./pilot-check";
 
 const labels = {
   pending: "Aguardando assinatura", expired: "Convite expirado",
@@ -115,9 +116,13 @@ export default function SigningTest() {
         <div className="my-5 border-t border-border" />
         <p className="flex items-center gap-2 font-semibold"><ShieldCheck size={20} />Listas ICP-Brasil</p>
         <p className="mt-2 text-sm">{data.icp_ready ? "Leitura validada pela API." : "Indisponíveis. Verifique o atualizador antes de assinar."}</p>
+        {data.icp_ready && data.icp && <p className="mt-2 text-sm text-muted-foreground">
+          Conjunto válido até {time(data.icp.expires_at)}.
+        </p>}
         {!data.icp_ready && <button className="button button-secondary mt-3" onClick={() => mutate()}>Verificar de novo</button>}
         <p className="mt-4 text-sm leading-6 text-muted-foreground">O certificado temporário é criado no navegador e não pertence à ICP-Brasil. A validação do A1 de um cliente exige um teste separado.</p>
       </aside>
     </div>
+    {data.icp_ready && data.icp && <PilotCheck profile={data.icp} key={data.icp.generation} />}
   </div>;
 }

@@ -2,7 +2,13 @@ import useSWR from "swr";
 
 export const testEndpoint = "/api/sign-links/manage-test";
 type Invitation = { id: string; status: "pending" | "expired" | "blocked" | "signed"; expires_at: string; signed_at: string | null };
-type TestInfo = { enabled: boolean; invite: Invitation | null; icp_ready: boolean };
+export type TrustSummary = {
+  generation: string;
+  expires_at: string;
+  issuer_der: string;
+  lists: { name: string; issued_at: string; next_update: string; records: number }[];
+};
+type TestInfo = { enabled: boolean; invite: Invitation | null; icp_ready: boolean; icp?: TrustSummary | null };
 
 export function useSignTest(admin: boolean, userId: string, poll = false) {
   return useSWR<TestInfo>(admin ? [testEndpoint, userId] : null, async () => {
@@ -10,7 +16,7 @@ export function useSignTest(admin: boolean, userId: string, poll = false) {
     if (!response.ok) throw new Error("Teste indisponível.");
     return response.json();
   }, {
-    refreshInterval: info => poll && info?.invite?.status === "pending" ? 7000 : 0,
+    refreshInterval: info => !poll || !info?.enabled ? 0 : info.invite?.status === "pending" ? 7000 : 60000,
     shouldRetryOnError: false,
   });
 }
