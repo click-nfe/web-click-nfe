@@ -151,15 +151,27 @@ export default function SigningTest() {
         <p className="flex items-center gap-2 font-semibold"><ShieldCheck size={20} />Listas ICP-Brasil</p>
         <p className="mt-2 text-sm">{data.icp_ready ? "Leitura validada pela API." : "Indisponíveis. Verifique o atualizador antes de assinar."}</p>
         {data.icp_ready && data.icp && <p className="mt-2 text-sm text-muted-foreground">
-          Conjunto válido até {time(data.icp.expires_at)}.
+          Primeira lista a vencer: {time(data.icp.expires_at)}.
         </p>}
         {!data.icp_ready && <button className="button button-secondary mt-3" onClick={() => mutate()}>Verificar de novo</button>}
         <p className="mt-4 text-sm leading-6 text-muted-foreground">{a1
-          ? "Este piloto aceita e-CNPJ A1 da AC SERPRO RFB v5. Apenas o CNPJ do emitente é real. A Click confere o XML assinado em memória e guarda o resultado até você encerrar o teste."
+          ? "Apenas o CNPJ do emitente é real. A Click confere o XML assinado em memória e guarda o resultado até você encerrar o teste."
           : "O certificado temporário é criado no navegador e não pertence à ICP-Brasil. Esta demonstração não exige um A1."}</p>
       </aside>
     </div>
-    {data.supports_candidates && <PilotCandidates key={user.id} creating={creating}
+    {data.icp_ready && data.icp && <section className="surface-card mt-5 p-6 sm:p-8">
+      <h2 className="text-xl font-semibold">Certificadoras disponíveis para o teste</h2>
+      <ul className="mt-4 flex flex-wrap gap-2">
+        {(data.icp.issuers?.map(entry => entry.name) ?? ["AC SERPRO RFB v5"]).map(name =>
+          <li key={name} className="flex items-center gap-2 rounded-2xl bg-sage-soft px-3 py-2 text-sm font-semibold text-sage-strong">
+            <CheckCircle2 size={16} aria-hidden />{name}
+          </li>)}
+      </ul>
+      {Boolean(data.icp.unavailable?.length) && <p className="mt-4 text-sm text-muted-foreground">
+        Sem cadeia ou listas válidas no momento: {data.icp.unavailable?.join(", ")}.
+      </p>}
+    </section>}
+    {data.supports_candidates && <PilotCandidates key={user.id + ":" + data.icp?.generation + ":" + data.icp?.expires_at + ":" + data.icp?.issuers?.length} creating={creating}
       canSelect={creating && !busy && data.icp_ready && Boolean(data.supports_a1_test)}
       onSelect={value => {
         setPilot(true);
@@ -167,6 +179,6 @@ export default function SigningTest() {
         setNotice("");
         document.getElementById("convite-teste")?.scrollIntoView({ block: "center" });
       }} />}
-    {data.icp_ready && data.icp && <PilotCheck profile={data.icp} key={data.icp.generation} />}
+    {data.icp_ready && data.icp && <PilotCheck profile={data.icp} key={data.icp.generation + ":" + data.icp.expires_at + ":" + data.icp.issuers?.length} />}
   </div>;
 }

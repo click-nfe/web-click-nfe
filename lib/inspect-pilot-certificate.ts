@@ -22,7 +22,6 @@ export async function inspectPublicFile(file: File, profile: TrustSummary): Prom
     }
 
     const leaf = forge.pki.certificateFromAsn1(forge.asn1.fromDer(der, true), true);
-    const ca = forge.pki.certificateFromAsn1(forge.asn1.fromDer(atob(profile.issuer_der), true));
     const issuer = String(leaf.issuer.getField("CN")?.value || "Não identificado").slice(0, 160);
     const until = leaf.validity.notAfter.toISOString();
     const result = (message: string, match = false) => ({ issuer, until, match, message });
@@ -30,12 +29,18 @@ export async function inspectPublicFile(file: File, profile: TrustSummary): Prom
     if (constraints?.cA) return result("Você selecionou o certificado da autoridade. Use o certificado público da empresa.");
     if (Date.now() < +leaf.validity.notBefore) return result("O certificado ainda não entrou em vigor.");
     if (Date.now() >= +leaf.validity.notAfter) return result("O certificado está vencido.");
-    if (!(Date.now() < Date.parse(profile.expires_at))) return result("Atualize as listas antes de repetir a conferência.");
-    if (!leaf.isIssuer(ca)) return result("Esta emissora não consta no perfil atual. Informe à equipe somente o nome da emissora.");
-    let verified = false;
-    try { verified = ca.verify(leaf); } catch { /* A mesma identificação pode pertencer a outra chave. */ }
-    if (!verified) return result("Não foi possível confirmar a assinatura da emissora.");
-    return result("Emissora compatível com o perfil da Click.", true);
+    const issuers = profile.issuers ?? [profile];
+    for (const entry of issuers) {
+      const ca = forge.pki.certificateFromAsn1(forge.asn1.fromDer(atob(entry.issuer_der), true));
+      if (!leaf.isIssuer(ca)) continue;
+      if (!(Date.now() < Date.parse(entry.expires_at))) return result("Atualize as listas antes de repetir a conferência.");
+      let verified = false;
+      try { verified = ca.verify(leaf); } catch { /* Mesmo nome com outra chave. */ }
+      return verified ? result("Emissora compatível com o perfil da Click.", true)
+        : result("Não foi possível confirmar a assinatura da emissora.");
+    }
+    if (profile.unavailable?.includes(issuer)) return result("Listas desta certificadora indisponíveis. Atualize e tente novamente.");
+    return result("Esta emissora não consta no perfil atual. Informe à equipe somente o nome da emissora.");
   } catch {
     throw new Error("Não foi possível conferir o certificado. Use um único certificado público X.509 RSA em DER ou PEM.");
   } finally {
