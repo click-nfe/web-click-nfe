@@ -13,11 +13,14 @@ async function manage(request: Request) {
     if (!request.headers.get("content-type")?.startsWith("application/json")
         || Number(request.headers.get("content-length")) > 1024) return new Response(null, { status: 400 });
     const input = await request.json().catch(() => null);
-    if (!input || Object.keys(input).length !== 2 || !["create", "clear", "revoke", "download"].includes(input.action)
+    const a1 = input?.action === "create_a1";
+    if (!input || Object.keys(input).length !== (a1 ? 3 : 2)
+        || (a1 ? typeof input.cnpj !== "string" || !/^[0-9]{14}$/.test(input.cnpj)
+          : !["create", "clear", "revoke", "download"].includes(input.action))
         || !(input.id === null || (typeof input.id === "string" && /^[a-f0-9-]{36}$/.test(input.id)))) {
       return new Response(null, { status: 400 });
     }
-    body = JSON.stringify({ action: input.action, id: input.id });
+    body = JSON.stringify({ action: input.action, id: input.id, ...(a1 ? { cnpj: input.cnpj } : {}) });
   }
   try {
     const result = await fetch(getApiTarget() + "/sign-test/manage", {

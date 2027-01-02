@@ -1,5 +1,5 @@
 // Browser only. Derive SignedInfo from the reviewed infNFe, never sign a server-supplied challenge.
-import type { pki } from "node-forge";
+import type { asn1, pki } from "node-forge";
 
 const ns = "http://www.portalfiscal.inf.br/nfe";
 const ds = "http://www.w3.org/2000/09/xmldsig#";
@@ -8,7 +8,9 @@ const text = new TextEncoder();
 const binary = (v: string) => Uint8Array.from(v, c => c.charCodeAt(0));
 const b64 = (v: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(v)));
 
-export type Review = { canonical: string; key: string; version: number; expires_at: string };
+export type Review = { canonical: string; key: string; version: number; expires_at: string; mode?: "a1" | "demo" };
+
+class HolderMismatch extends Error {}
 
 export function inspect({ canonical, key }: Review) {
   const doc = new DOMParser().parseFromString(canonical, "application/xml");
@@ -30,7 +32,7 @@ export function inspect({ canonical, key }: Review) {
 export async function signLocally(review: Review, file: File, password: string) {
   if (!window.isSecureContext || !crypto.subtle) throw new Error("Use um navegador atualizado com HTTPS.");
   if (!/\.(p12|pfx)$/i.test(file.name) || file.size > 2097152) throw new Error("Selecione o A1 .pfx ou .p12 de até 2 MB.");
-  inspect(review);
+  const info = inspect(review);
   const forge = (await import("node-forge")).default;
   const raw = new Uint8Array(await file.arrayBuffer());
   let bytes: Uint8Array<ArrayBuffer> | undefined;
@@ -45,6 +47,19 @@ export async function signLocally(review: Review, file: File, password: string) 
       return pub?.n?.equals(rsa.n) && pub.e.equals(rsa.e);
     })?.cert;
     if (!cert) throw new Error();
+    if (review.mode === "a1") {
+      // Read ICP-Brasil OtherName locally before using the key or sharing a public certificate.
+      const san = cert.getExtension("subjectAltName") as { altNames?: { type: number; value: string | asn1.Asn1[] }[] } | undefined;
+      const oid = forge.asn1.oidToDer("2.16.76.1.3.3").getBytes();
+      const holders = san?.altNames?.flatMap(({ type, value }) => {
+        if (type !== 0 || !Array.isArray(value) || value[0]?.value !== oid) return [];
+        const wrapped = value[1]?.value;
+        return [Array.isArray(wrapped) ? wrapped[0]?.value : undefined];
+      });
+      if (holders?.length !== 1 || holders[0] !== info.cnpj) {
+        throw new HolderMismatch("O A1 deve ter o mesmo CNPJ da amostra, incluindo a filial.");
+      }
+    }
     bytes = binary(forge.asn1.toDer(forge.pki.wrapRsaPrivateKey(forge.pki.privateKeyToAsn1(rsa))).getBytes());
     const algorithm = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-1" };
     const key = await crypto.subtle.importKey("pkcs8", bytes, algorithm, false, ["sign"]);
@@ -58,7 +73,8 @@ export async function signLocally(review: Review, file: File, password: string) 
       signature: b64(await crypto.subtle.sign(algorithm.name, key, text.encode(signedInfo))),
       cert: btoa(forge.asn1.toDer(forge.pki.certificateToAsn1(cert)).getBytes()),
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof HolderMismatch) throw error;
     throw new Error("Não foi possível abrir e assinar com este A1. Confira o arquivo e a senha.");
   } finally {
     bytes?.fill(0);

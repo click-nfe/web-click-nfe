@@ -4,6 +4,7 @@ import { ArrowLeft, CheckCircle2, Copy, Download, ExternalLink, FileSignature, S
 import Link from "next/link";
 import { useState } from "react";
 import { useDashboardSession } from "@/components/dashboard/dashboard-session-context";
+import { formatCnpj, isValidCnpj } from "@/lib/client-display";
 import { testEndpoint, useSignTest } from "@/lib/use-sign-test";
 import { PilotCheck } from "./pilot-check";
 
@@ -20,19 +21,25 @@ export default function SigningTest() {
   const [secret, setSecret] = useState<{ id: string; code: string; link: string }>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [pilot, setPilot] = useState(false);
+  const [cnpj, setCnpj] = useState("");
   const invite = data?.invite;
   const pending = invite?.status === "pending";
   const ready = invite?.status === "signed";
+  const creating = !pending && !ready;
+  const a1 = creating ? Boolean(pilot && data?.supports_a1_test) : Boolean(invite?.pilot_cnpj);
+  const validPilot = /^[0-9]{14}$/.test(cnpj) && isValidCnpj(cnpj);
   const current = pending && secret?.id === invite?.id ? secret : undefined;
 
-  async function act(action: "create" | "clear" | "revoke" | "download") {
+  async function act(action: "create" | "create_a1" | "clear" | "revoke" | "download") {
     if (!data || busy) return;
     setBusy(true);
     setNotice("");
     try {
       const res = await fetch(testEndpoint, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, id: invite?.id ?? null }), cache: "no-store", redirect: "error",
+        body: JSON.stringify({ action, id: invite?.id ?? null, ...(action === "create_a1" ? { cnpj } : {}) }),
+        cache: "no-store", redirect: "error",
       });
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.message || "Confira o estado do teste.");
       if (action === "download") {
@@ -45,9 +52,11 @@ export default function SigningTest() {
         return;
       }
       const result = await res.json();
-      setSecret(action === "create" ? {
+      setSecret(action === "create" || action === "create_a1" ? {
         id: result.invite.id, link: location.origin + "/assinar/teste#" + result.token, code: result.code,
       } : undefined);
+      setCnpj("");
+      setPilot(false);
       await mutate({ ...data, invite: result.invite }, { revalidate: false });
     } catch (e) {
       setNotice(e instanceof Error && e.name === "Error" ? e.message : "Confira a conexão e atualize o teste.");
@@ -82,6 +91,28 @@ export default function SigningTest() {
           <h2 aria-live="polite" className="text-xl font-semibold">{invite ? labels[invite.status] : "Convite de teste"}</h2>
         </div>
         {!invite && <p className="mt-4 text-muted-foreground">Gere um link e um código de oito dígitos. Você pode abrir a tela do cliente em outra aba ou testar em outro dispositivo.</p>}
+        {creating && data.supports_a1_test && <fieldset className="mt-5" disabled={busy}>
+          <legend className="text-sm font-semibold">Certificado para o teste</legend>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {([false, true] as const).map(real => <label key={String(real)}
+              className={`flex cursor-pointer items-center gap-2 rounded-2xl border p-4 text-sm ${pilot === real ? "border-primary bg-sage-soft font-semibold text-sage-strong" : "border-border"}`}>
+              <input type="radio" name="test-mode" checked={pilot === real} onChange={() => {
+                setPilot(real); setCnpj(""); setNotice("");
+              }} />
+              {real ? "A1 real do cliente" : "Certificado fictício"}
+            </label>)}
+          </div>
+          {a1 && <div className="mt-4">
+            <label className="field-label block">CNPJ do cliente piloto
+              <input className="field-input mt-2 w-full" inputMode="numeric" autoComplete="off"
+                placeholder="00.000.000/0000-00" value={formatCnpj(cnpj)}
+                onChange={e => setCnpj(e.target.value.replace(/\D/g, "").slice(0, 14))} />
+            </label>
+            {cnpj.length === 14 && !validPilot && <p className="mt-2 text-sm text-destructive">Confira os dígitos do CNPJ.</p>}
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">Use o CNPJ exato de um cliente ativo da organização. O titular seleciona o A1 no próprio computador. Envie apenas o convite e o código, em canais separados.</p>
+          </div>}
+        </fieldset>}
+        {!creating && invite?.pilot_cnpj && <p className="mt-4 text-sm font-semibold">A1 real · {formatCnpj(invite.pilot_cnpj)}</p>}
         {pending && invite && <p className="mt-4 text-sm">Válido até {time(invite.expires_at)}. Este painel acompanha a assinatura automaticamente.</p>}
         {current && <div className="mt-5 space-y-4">
           <label className="block text-sm font-semibold">Link do cliente
@@ -99,12 +130,14 @@ export default function SigningTest() {
         </div>}
         {pending && !current && <p className="mt-4">O código não pode ser recuperado. Para receber outro, encerre este teste e gere um novo convite.</p>}
         {invite?.status === "blocked" && <p className="mt-4">Cinco tentativas incorretas. Gere um novo convite para recomeçar.</p>}
-        {ready && invite?.signed_at && <p className="mt-4">A assinatura e a estrutura do XML foram verificadas em {time(invite.signed_at)}. Baixe a amostra antes de encerrar o teste.</p>}
+        {ready && invite?.signed_at && <p className="mt-4">{a1
+          ? `Em ${time(invite.signed_at)}, a Click confirmou o CNPJ, a cadeia ICP-Brasil, a vigência, a situação de revogação, a assinatura e a estrutura do XML. O XML assinado foi descartado. Nada foi enviado à SEFAZ.`
+          : `A assinatura e a estrutura do XML foram verificadas em ${time(invite.signed_at)}. Baixe a amostra antes de encerrar o teste.`}</p>}
         <div className="mt-6 flex flex-wrap gap-3">
-          {!pending && !ready && <button className="button button-primary" disabled={busy || !data.icp_ready} onClick={() => act("create")}>
-            <FileSignature size={17} />{invite ? "Gerar novo convite" : "Gerar convite de teste"}
+          {creating && <button className="button button-primary" disabled={busy || !data.icp_ready || (a1 && !validPilot)} onClick={() => act(a1 ? "create_a1" : "create")}>
+            <FileSignature size={17} />{a1 ? "Gerar convite com A1" : invite ? "Gerar novo convite" : "Gerar convite de teste"}
           </button>}
-          {ready && <button className="button button-primary" disabled={busy} onClick={() => act("download")}><Download size={17} />Baixar XML assinado</button>}
+          {ready && !a1 && <button className="button button-primary" disabled={busy} onClick={() => act("download")}><Download size={17} />Baixar XML assinado</button>}
           {invite && <button className="button button-secondary" disabled={busy} onClick={() => act(pending ? "revoke" : "clear")}>{pending ? "Revogar convite" : "Encerrar e apagar teste"}</button>}
         </div>
         <p role="status" className="mt-3 text-sm">{notice}</p>
@@ -120,7 +153,9 @@ export default function SigningTest() {
           Conjunto válido até {time(data.icp.expires_at)}.
         </p>}
         {!data.icp_ready && <button className="button button-secondary mt-3" onClick={() => mutate()}>Verificar de novo</button>}
-        <p className="mt-4 text-sm leading-6 text-muted-foreground">O certificado temporário é criado no navegador e não pertence à ICP-Brasil. A validação do A1 de um cliente exige um teste separado.</p>
+        <p className="mt-4 text-sm leading-6 text-muted-foreground">{a1
+          ? "Este piloto aceita e-CNPJ A1 da AC SERPRO RFB v5. Apenas o CNPJ do emitente é real. A Click confere o XML assinado em memória e guarda o resultado até você encerrar o teste."
+          : "O certificado temporário é criado no navegador e não pertence à ICP-Brasil. Esta demonstração não exige um A1."}</p>
       </aside>
     </div>
     {data.icp_ready && data.icp && <PilotCheck profile={data.icp} key={data.icp.generation} />}
