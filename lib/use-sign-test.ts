@@ -11,7 +11,10 @@ export type TrustSummary = {
   issuer_der: string;
   lists: { name: string; issued_at: string; next_update: string; records: number }[];
 };
-type TestInfo = { enabled: boolean; invite: Invitation | null; icp_ready: boolean; icp?: TrustSummary | null; supports_a1_test?: boolean };
+type TestInfo = {
+  enabled: boolean; invite: Invitation | null; icp_ready: boolean; icp?: TrustSummary | null;
+  supports_a1_test?: boolean; supports_candidates?: boolean;
+};
 
 export function useSignTest(admin: boolean, userId: string, poll = false) {
   return useSWR<TestInfo>(admin ? [testEndpoint, userId] : null, async () => {
