@@ -1,15 +1,16 @@
 "use client";
 
-import { Copy, Link2, Ban } from "lucide-react";
-import { useState } from "react";
+import { Copy, Link2, Ban, LockKeyhole } from "lucide-react";
+import { useEffect, useState } from "react";
 import useSWR from "swr";
 import { bffClient, bffErrorMessage, bffFetcher } from "@/lib/bff/client";
 
 type Invite = { id: string; xml_id: string; expires_at: string };
-type Status = { enabled: boolean; signed: boolean; pending: Invite | null; transmission_ready: boolean };
+type Status = { enabled: boolean; signed: boolean; pending: Invite | null; transmission_ready: boolean; blocked_reason?: string | null; production?: boolean };
 type Secret = Invite & { token: string; code: string };
 
-export function NfeSignLink({ draftId, xmlId, onSigned }: {
+export function NfeSignLink({ draftId, xmlId, disabled, onReserved, onSigned }: {
+  disabled: boolean; onReserved: (xml: string, active: boolean) => void;
   draftId: string; xmlId: string; onSigned: () => Promise<void>;
 }) {
   const url = "/api/nfe-drafts/" + draftId + "/sign-link";
@@ -24,8 +25,16 @@ export function NfeSignLink({ draftId, xmlId, onSigned }: {
     },
   });
 
+  const current = data?.pending?.xml_id === xmlId ? data.pending : null;
+  const allowed = data?.enabled && (data.transmission_ready || data.production === false);
+  const reserved = Boolean(current || busy || data?.signed);
+  useEffect(() => {
+    onReserved(xmlId, reserved);
+    return () => onReserved(xmlId, false);
+  }, [onReserved, xmlId, reserved]);
+
   async function change(action: "create" | "revoke") {
-    if (!data || busy) return;
+    if (!data || busy || disabled || (action === "create" && !allowed)) return;
     if (data.pending && !window.confirm("O link atual deixará de funcionar. Deseja continuar?")) return;
     setBusy(true); setNotice("");
     try {
@@ -49,17 +58,26 @@ export function NfeSignLink({ draftId, xmlId, onSigned }: {
   }
 
   if (!data && error) return <button type="button" className="button button-ghost mt-2" onClick={() => mutate()}>Tentar consultar convite novamente</button>;
-  if (!data?.enabled || data.signed) return null;
-  const current = data.pending?.xml_id === xmlId ? data.pending : null;
-  const visible = secret && secret.id === current?.id ? secret : null;
+  if (!data) return <p className="mt-3 text-sm text-muted-foreground">Consultando assinatura por link…</p>;
+  if (data.signed) return <p role="status" className="mt-3 text-sm">{notice || "Assinatura recebida. Atualizando a nota…"}</p>;
+  const visible = allowed && secret && secret.id === current?.id ? secret : null;
   const link = visible ? window.location.origin + "/assinar#" + visible.token : "";
 
   return (
     <div className="mt-4 space-y-3 rounded-2xl border border-border bg-muted/30 p-4 text-sm">
-      <p className="flex items-center gap-2 font-semibold"><Link2 size={17} />Assinatura pelo cliente</p>
-      <p>{current ? "Aguardando assinatura até " + new Date(current.expires_at).toLocaleTimeString("pt-BR") + "."
-        : "O cliente assina esta versão com o próprio A1. Convite de uso único, válido por 30 minutos."}</p>
-      {!data.transmission_ready && <p className="text-amber-800 dark:text-amber-300">A transmissão desta modalidade ainda está bloqueada. Após assinar, o rascunho fica fechado para edição.</p>}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="flex items-center gap-2 font-semibold"><Link2 size={17} />Assinatura por link</p>
+        {!allowed && <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><LockKeyhole size={14} />Indisponível</span>}
+      </div>
+      {!allowed ? (
+        <p>{data.blocked_reason || "Aguardando a liberação do e-CNPJ transmissor da Click."} O cliente poderá assinar com o próprio A1, sem cadastrá-lo na Click.</p>
+      ) : current ? (
+        <p role="status">Aguardando assinatura até {new Date(current.expires_at).toLocaleTimeString("pt-BR")}. Acompanhe por aqui.</p>
+      ) : (
+        <p>O cliente assina esta NF-e no próprio dispositivo, sem cadastrar o A1 na Click. O link vale por 30 minutos e só pode ser usado uma vez.</p>
+      )}
+      {allowed && <p className="text-muted-foreground">A assinatura encerra a edição. {data.transmission_ready ? "A transmissão é feita separadamente na etapa 9." : "Ambiente de homologação, sem transmissão."}</p>}
+      {current && allowed && !visible && <p>O código anterior não pode ser recuperado. Se necessário, gere outro convite.</p>}
       {visible && (
         <>
           <p>Envie o link e o código por canais diferentes. Eles só aparecem nesta tela até você sair.</p>
@@ -74,14 +92,14 @@ export function NfeSignLink({ draftId, xmlId, onSigned }: {
         </>
       )}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="button button-primary" disabled={busy} onClick={() => change("create")}>
+        <button type="button" className="button button-primary" disabled={busy || disabled || !allowed} onClick={() => change("create")}>
           {current ? "Gerar novo link" : "Gerar link de assinatura"}
         </button>
-        {current && <button type="button" className="button button-secondary" disabled={busy} onClick={() => change("revoke")}>
+        {current && <button type="button" className="button button-secondary" disabled={busy || disabled} onClick={() => change("revoke")}>
           <Ban size={15} />Revogar link
         </button>}
       </div>
-      {notice && <p role="status">{notice}</p>}
+      {notice && (!notice.endsWith(" copiado.") || visible) && <p role="status">{notice}</p>}
     </div>
   );
 }

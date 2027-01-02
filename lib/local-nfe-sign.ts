@@ -47,7 +47,7 @@ export async function signLocally(review: Review, file: File, password: string) 
       return pub?.n?.equals(rsa.n) && pub.e.equals(rsa.e);
     })?.cert;
     if (!cert) throw new Error();
-    if (review.mode === "a1") {
+    if (review.mode !== "demo") {
       // Read ICP-Brasil OtherName locally before using the key or sharing a public certificate.
       const san = cert.getExtension("subjectAltName") as { altNames?: { type: number; value: string | asn1.Asn1[] }[] } | undefined;
       const oid = forge.asn1.oidToDer("2.16.76.1.3.3").getBytes();
@@ -57,7 +57,7 @@ export async function signLocally(review: Review, file: File, password: string) 
         return [Array.isArray(wrapped) ? wrapped[0]?.value : undefined];
       });
       if (holders?.length !== 1 || holders[0] !== info.cnpj) {
-        throw new HolderMismatch("O A1 deve ter o mesmo CNPJ da amostra, incluindo a filial.");
+        throw new HolderMismatch("O A1 deve ter o mesmo CNPJ do emitente, incluindo a filial.");
       }
     }
     bytes = binary(forge.asn1.toDer(forge.pki.wrapRsaPrivateKey(forge.pki.privateKeyToAsn1(rsa))).getBytes());

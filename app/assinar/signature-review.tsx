@@ -1,7 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CheckCircle2, Download, FileSignature, ShieldCheck } from "lucide-react";
+import {
+  ArrowLeft, ArrowRight, Check, CheckCircle2, Clock3, Download, Eye, EyeOff,
+  FileCode2, FileKey2, FileSignature, FileText, KeyRound, ShieldCheck,
+} from "lucide-react";
+import styles from "./signature.module.css";
 import { inspect, signLocally, type Review } from "@/lib/local-nfe-sign";
 import { formatCnpj } from "@/lib/client-display";
 
@@ -18,7 +22,25 @@ export function SignatureReview({ rehearsal = false }: { rehearsal?: boolean }) 
   const [done, setDone] = useState(false);
   const [pilotDone, setPilotDone] = useState(false);
   const [error, setError] = useState("");
+  const [signing, setSigning] = useState(false);
+  const [fileName, setFileName] = useState("");
+  const [reveal, setReveal] = useState(false);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const info = data && inspect(data);
+
+  function changeStep(next: boolean) {
+    setSigning(next);
+    setApproved(false);
+    setReveal(false);
+    setFileName("");
+    setError("");
+  }
+
+  useEffect(() => {
+    if (!data && !done) return;
+    titleRef.current?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [data, signing, done]);
   const pilot = rehearsal && data?.mode === "a1";
 
   useEffect(() => {
@@ -33,7 +55,7 @@ export function SignatureReview({ rehearsal = false }: { rehearsal?: boolean }) 
     const timer = setTimeout(() => {
       setData(undefined);
       setCode("");
-      setApproved(false);
+      changeStep(false);
       setError("Convite expirado. Solicite outro link ao operador.");
     }, Math.max(0, Date.parse(data.expires_at) - Date.now()));
     return () => clearTimeout(timer);
@@ -55,6 +77,7 @@ export function SignatureReview({ rehearsal = false }: { rehearsal?: boolean }) 
           const sign = pilot ? (await import("@/lib/test-nfe-sign")).signPilot : signLocally;
           proof = await sign(data, file, password.current.value);
         } finally {
+          setFileName(""); setReveal(false);
           if (password.current) password.current.value = "";
           if (input.current) input.current.value = "";
         }
@@ -67,7 +90,7 @@ export function SignatureReview({ rehearsal = false }: { rehearsal?: boolean }) 
       });
       if (!response.ok) {
         if (response.status === 403) {
-          setCode(""); setData(undefined); setApproved(false);
+          setCode(""); setData(undefined); changeStep(false);
         }
         const result = await response.json().catch(() => null);
         throw new Error(result?.message || "Consulte a situação da nota com o operador.");
@@ -75,7 +98,10 @@ export function SignatureReview({ rehearsal = false }: { rehearsal?: boolean }) 
       if (action === "review") {
         const review: Review = await response.json();
         if (rehearsal) await (await import("@/lib/test-nfe-sign")).checkSample(review);
-        else inspect(review);
+        else {
+          if (review.mode) throw new Error("Confira o convite de emissão com o operador.");
+          inspect(review);
+        }
         setData(review);
       } else if (action === "complete") {
         if (!(await response.json()).signed) throw new Error("Confirme o resultado com o operador.");
@@ -95,85 +121,131 @@ export function SignatureReview({ rehearsal = false }: { rehearsal?: boolean }) 
     }
   }
 
+  const heading = done ? (rehearsal ? "Teste concluído" : "Assinatura concluída")
+    : !info ? "Acesse sua nota" : signing ? (rehearsal ? "Assine a amostra" : "Assine sua nota") : "Confira a nota";
+  const step = done ? 3 : !info ? 0 : signing ? 2 : 1;
+  const needsA1 = !rehearsal || pilot;
+  const message = error && <p className={styles.error} role="alert">{error}</p>;
+
   return (
-    <main className="mx-auto max-w-2xl px-4 py-10 sm:py-16">
-      <div className="mb-7 flex items-center gap-3 font-display text-2xl font-bold">
-        <FileSignature aria-hidden className="text-primary" />click nfe
-      </div>
-      <section className="surface-card p-6 sm:p-9" aria-busy={busy}>
-        <p className="mb-2 text-xs font-bold tracking-widest text-primary">{rehearsal ? "TESTE DE ASSINATURA · SEM VALOR FISCAL" : "ASSINATURA DE NF-e"}</p>
-        {done ? (
-          <div role="status">
-            <CheckCircle2 className="my-4 text-primary" size={36} />
-            <h1 className="font-display text-3xl font-bold">{rehearsal ? "Teste concluído" : "Assinatura concluída"}</h1>
-            <p className="mt-3">{pilotDone
-              ? "O A1 e a assinatura foram verificados. A Click descartou o XML assinado e informou o resultado ao operador. Nada foi enviado à SEFAZ."
-              : rehearsal ? "A Click verificou a assinatura e o XML da amostra. O operador já pode baixar o resultado. Nada foi enviado à SEFAZ." : "O operador já pode conferir a nota. A autorização pela SEFAZ é uma etapa separada."}</p>
-          </div>
-        ) : !info || !data ? (
-          <>
-            <h1 className="font-display text-3xl font-bold">{rehearsal ? "Confira a nota de teste" : "Confira sua nota"}</h1>
-            <p className="mt-3 text-muted-foreground">Digite o código de oito dígitos enviado pelo operador. {rehearsal ? "Confira na próxima tela se o teste usa um certificado fictício ou o A1 da sua empresa. Não haverá envio à SEFAZ." : "Não compartilhe seu certificado nem a senha."}</p>
-            <label className="field-label mt-6 block">Código de acesso
-              <input className="field-input mt-2 tracking-widest" autoComplete="one-time-code" inputMode="numeric"
-                maxLength={8} value={code} disabled={busy} onChange={e => setCode(e.target.value.replace(/\D/g, ""))} />
-            </label>
-            <button className="button button-primary mt-5 w-full" onClick={() => act("review")} disabled={busy || code.length !== 8}>
-              {busy ? "Conferindo…" : "Acessar NF-e"}
-            </button>
-          </>
-        ) : (
-          <>
-            <h1 className="font-display text-3xl font-bold">NF-e nº {info.number} · Série {info.series}</h1>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {info.test ? "Homologação · Sem valor fiscal" : "Produção"} · XML v{data.version} · Link válido até {new Date(data.expires_at).toLocaleTimeString("pt-BR")}
-            </p>
-            <dl className="my-5 space-y-3 rounded-2xl border border-border p-4 text-sm">
-              {[["Emitente", info.name], ["CNPJ", formatCnpj(info.cnpj)], ["Fornecedor", info.supplier],
-                ["Total da nota", info.amount], ["Chave", data.key]].map(([key, value]) => (
-                <div key={key} className="flex flex-wrap justify-between gap-1">
-                  <dt className="text-muted-foreground">{key}</dt><dd className="min-w-0 font-semibold [overflow-wrap:anywhere]">{value}</dd>
-                </div>
-              ))}
-            </dl>
-            <div className="flex flex-wrap gap-2">
-              <button className="button button-secondary" disabled={busy} onClick={() => act("preview")}><Download size={16} />Prévia do DANFE</button>
-              <button className="button button-secondary" disabled={busy} onClick={() => act("xml")}><Download size={16} />XML sem assinatura</button>
+    <main className={styles.page}>
+      <header className={styles.header}>
+        <div className={styles.brand}><FileSignature aria-hidden size={25} />click nfe</div>
+        <span className={styles.tag}>
+          {rehearsal ? "Teste · Sem valor fiscal" : info?.test ? "Homologação" : "Assinatura de NF-e"}
+        </span>
+      </header>
+      <div className={styles.shell} aria-busy={busy}>
+        {step > 0 && <ol className={styles.steps} aria-label="Etapas da assinatura">
+          {["Conferir nota", "Assinar", "Confirmação"].map((title, index) => (
+            <li key={title} aria-current={step === index + 1 ? "step" : undefined}
+              className={step >= index + 1 ? styles.active : undefined}>
+              <span>{step > index + 1 || done ? <Check size={16} aria-hidden /> : index + 1}</span>
+              {title}
+            </li>
+          ))}
+        </ol>}
+        <section className={step === 0 || done ? styles.compact : styles.card}>
+          {(!info || done) && <div className={styles.seal}>
+            {done ? <CheckCircle2 size={38} aria-hidden /> : <KeyRound size={32} aria-hidden />}
+          </div>}
+          <h1 ref={titleRef} tabIndex={-1}>{heading}</h1>
+          {done ? (
+            <div role="status">
+              <p className={styles.subtitle}>{pilotDone
+                ? "A Click verificou o A1 e a assinatura, informou o resultado ao operador e descartou o XML assinado."
+                : rehearsal ? "A Click verificou a assinatura e o XML da amostra. O operador já pode baixar o resultado."
+                : "A Click verificou a assinatura e guardou a nota assinada. O operador já pode conferir o XML."}</p>
+              <div className={styles.hint}><ShieldCheck aria-hidden size={21} />
+                <p>{rehearsal ? "Nada foi enviado à SEFAZ." : "A assinatura não envia a nota à SEFAZ. A transmissão fica a cargo do operador."} Você pode fechar esta página.</p>
+              </div>
             </div>
-            {rehearsal && !pilot ? (
-              <div className="my-5 flex items-start gap-2 rounded-2xl bg-sage-soft p-4 text-sm text-sage-strong">
-                <ShieldCheck size={20} className="shrink-0" />
-                <p>O navegador vai gerar um certificado fictício para este teste. Você não precisa do seu A1. A amostra não será transmitida à SEFAZ.</p>
-              </div>
-            ) : <>
-              <div className="my-5 flex items-start gap-2 rounded-2xl bg-sage-soft p-4 text-sm text-sage-strong">
-                <ShieldCheck size={20} className="shrink-0" />
-                <div>
-                  {pilot && <p className="mb-2 font-bold">A1 real · Nota fictícia, sem envio à SEFAZ</p>}
-                  <p>O arquivo A1 e a senha ficam neste computador. A Click recebe a assinatura e o certificado público para montar o XML assinado.</p>
-                  {pilot && <p className="mt-2">Use o e-CNPJ A1 do estabelecimento acima. O XML assinado é descartado após a conferência.</p>}
-                  {pilot && <p className="mt-2 text-sm">Emissoras disponíveis: {data.issuers?.join(", ") ?? "AC SERPRO RFB v5"}.</p>}
+          ) : !info || !data ? (
+            <form onSubmit={e => { e.preventDefault(); if (code.length === 8 && !busy) void act("review"); }}>
+              <p className={styles.subtitle}>Digite os oito dígitos que o operador enviou separadamente do link.</p>
+              <label className={styles.label}>Código de acesso
+                <input className={styles.code} autoComplete="one-time-code" inputMode="numeric" placeholder="00000000"
+                  maxLength={8} value={code} disabled={busy} onChange={e => setCode(e.target.value.replace(/\D/g, ""))} />
+              </label>
+              {message}
+              <button className={styles.primary} type="submit" disabled={busy || code.length !== 8}>
+                {busy ? "Conferindo…" : "Acessar NF-e"}<ArrowRight size={18} aria-hidden />
+              </button>
+              <p className={styles.foot}>{rehearsal ? "Esta é uma nota fictícia. Não haverá envio à SEFAZ." : "Nunca compartilhe o arquivo A1 ou a senha com o operador."}</p>
+            </form>
+          ) : (
+            <>
+              <p className={styles.subtitle}>{signing ? needsA1 ? "Use o e-CNPJ A1 do estabelecimento indicado na nota." : "Seu navegador vai criar um certificado fictício para este teste."
+                : "Revise os dados e baixe a prévia do DANFE antes de continuar."}</p>
+              <div className={styles.document}>
+                <div className={styles.total}>
+                  <div><span>{info.test ? "Homologação" : "Produção"} · XML v{data.version}</span>
+                    <strong>NF-e nº {info.number} · Série {info.series}</strong></div>
+                  <div><span>Total da nota</span><strong>{info.amount}</strong></div>
                 </div>
+                <dl>
+                  <div><dt>Emitente</dt><dd>{info.name}</dd></div>
+                  <div><dt>CNPJ</dt><dd>{formatCnpj(info.cnpj)}</dd></div>
+                  {!signing && <>
+                    <div><dt>Fornecedor</dt><dd>{info.supplier}</dd></div>
+                    <div><dt>Chave de acesso</dt><dd className={styles.key}>{data.key.match(/.{4}/g)?.join(" ")}</dd></div>
+                  </>}
+                </dl>
               </div>
-              <label className="field-label block">Certificado A1 (.pfx ou .p12)
-                <input className="field-input mt-2 text-sm" type="file" accept=".pfx,.p12" ref={input} disabled={busy} />
-              </label>
-              <label className="field-label mt-4 block">Senha do certificado
-                <input className="field-input mt-2" type="password" autoComplete="off" ref={password} disabled={busy} />
-              </label>
-            </>}
-            <label className="mt-5 flex items-start gap-3 text-sm">
-              <input className="mt-1" type="checkbox" checked={approved} disabled={busy} onChange={e => setApproved(e.target.checked)} />
-              {pilot ? "Conferi o CNPJ e autorizo usar meu A1 apenas para assinar esta amostra sem valor fiscal."
-                : rehearsal ? "Conferi a amostra e quero testar a assinatura." : "Conferi os dados e autorizo a assinatura desta NF-e. A nota ainda não será transmitida à SEFAZ."}
-            </label>
-            <button className="button button-primary mt-5 w-full" disabled={!approved || busy} onClick={() => act("complete")}>
-              <FileSignature size={18} />{busy ? "Aguarde…" : pilot ? "Assinar amostra com A1" : rehearsal ? "Assinar nota de teste" : "Assinar esta NF-e"}
-            </button>
-          </>
-        )}
-        {error && <p role="alert" className="mt-4 text-sm text-destructive">{error}</p>}
-      </section>
+              {!signing ? (
+                <>
+                  <div className={styles.downloads}>
+                    <button disabled={busy} onClick={() => act("preview")}><FileText size={19} />Prévia do DANFE<Download size={16} /></button>
+                    <button disabled={busy} onClick={() => act("xml")}><FileCode2 size={19} />XML sem assinatura<Download size={16} /></button>
+                  </div>
+                  {message}
+                  <button className={styles.primary} disabled={busy} onClick={() => changeStep(true)}>
+                    Ir para assinatura <ArrowRight size={18} aria-hidden />
+                  </button>
+                </>
+              ) : (
+                <>
+                  {needsA1 && <>
+                    <div className={styles.hint}><ShieldCheck size={21} aria-hidden />
+                      <div>Seu arquivo e sua senha ficam neste dispositivo. A Click recebe somente a assinatura e o certificado público, além dos dados do convite.
+                        {pilot && <p><b>A1 real em nota fictícia.</b> O XML assinado será descartado. Não há envio à SEFAZ.</p>}
+                        {data.issuers?.length ? <details><summary>Certificadoras disponíveis</summary>{data.issuers.join(", ")}</details> : null}
+                      </div>
+                    </div>
+                    <label className={styles.file}>
+                      <input type="file" aria-label="Certificado A1" accept=".pfx,.p12" ref={input} disabled={busy}
+                        onChange={e => setFileName(e.target.files?.[0]?.name ?? "")} />
+                      <FileKey2 aria-hidden size={24} />
+                      <span><b>{fileName || "Selecionar certificado A1"}</b><small>{fileName ? "Clique para trocar o arquivo" : "Arquivo .pfx ou .p12 de até 2 MB"}</small></span>
+                    </label>
+                    <label className={styles.label} htmlFor="pass">Senha do certificado</label>
+                    <div className={styles.password}>
+                      <input id="pass" type={reveal ? "text" : "password"} autoComplete="off" autoCapitalize="off"
+                        spellCheck={false} ref={password} disabled={busy} />
+                      <button aria-label={reveal ? "Ocultar senha" : "Mostrar senha"} type="button" onClick={() => setReveal(v => !v)}>
+                        {reveal ? <EyeOff size={19} /> : <Eye size={19} />}
+                      </button>
+                    </div>
+                  </>}
+                  <label className={styles.confirm}>
+                    <input type="checkbox" checked={approved} disabled={busy} onChange={e => setApproved(e.target.checked)} />
+                    <span>{pilot ? "Conferi o CNPJ e autorizo o uso do meu A1 apenas para assinar esta amostra sem valor fiscal."
+                      : rehearsal ? "Conferi a amostra e quero testar a assinatura." : "Conferi os dados e autorizo a assinatura desta NF-e. A transmissão à SEFAZ será feita separadamente."}</span>
+                  </label>
+                  {message}
+                  <div className={styles.actions}>
+                    <button className={styles.back} disabled={busy} onClick={() => changeStep(false)}><ArrowLeft size={17} />Voltar</button>
+                    <button className={styles.primary} disabled={!approved || busy || (needsA1 && !fileName)} onClick={() => act("complete")}>
+                      <FileSignature size={18} />{busy ? "Assinando…" : pilot ? "Assinar amostra com A1" : rehearsal ? "Assinar nota de teste" : "Assinar esta NF-e"}
+                    </button>
+                  </div>
+                </>
+              )}
+              <p className={styles.foot}><Clock3 size={15} />Link válido até {new Date(data.expires_at).toLocaleTimeString("pt-BR")}</p>
+            </>
+          )}
+        </section>
+      </div>
     </main>
   );
 }
