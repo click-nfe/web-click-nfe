@@ -141,7 +141,7 @@ export default function SigningTest() {
           {ready && !a1 && <button className="button button-primary" disabled={busy} onClick={() => act("download")}><Download size={17} />Baixar XML assinado</button>}
           {invite && <button className="button button-secondary" disabled={busy} onClick={() => act(pending ? "revoke" : "clear")}>{pending ? "Revogar convite" : "Encerrar e apagar teste"}</button>}
         </div>
-        <p role="status" className="mt-3 text-sm">{notice}</p>
+        <p role="status" className="mt-3 text-sm">{ready && notice.endsWith(' copiado.') ? '' : notice}</p>
       </section>
       <aside className="surface-card p-6">
         <p className="eyebrow">Amostra</p>

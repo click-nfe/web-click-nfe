@@ -2,7 +2,7 @@
 
 import { AlertTriangle, CheckCircle2, Download, FileSignature, LoaderCircle, ShieldCheck } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 
 import { NfeSignLink } from "@/components/dashboard/nfe-sign-link";
 import { useClientIssuanceReadiness } from "@/components/dashboard/client-issuance-readiness";
@@ -37,18 +37,23 @@ export function NfeChildSignPanel({
   const certificate = readiness.activeCertificate;
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [reserved, setReserved] = useState<Record<string, boolean>>({});
+  const trackInvite = useCallback((xml: string, active: boolean) => {
+    setReserved(prev => Boolean(prev[xml]) === active ? prev : { ...prev, [xml]: active });
+  }, []);
   const canAdminSign = user.access_tags.includes("admin");
   const allXmlsReady = plan.documents.length > 0 && plan.documents.every((document) =>
     document.draft?.latest_xml?.xsd_valid === true && xmlIsCurrent(document)
   );
   const pending = plan.documents.filter((document) => !document.draft?.signed_xml);
+  const hasInvites = pending.some(doc => reserved[doc.draft?.latest_xml?.id ?? ""]);
   const canSign = allXmlsReady && canAdminSign && certificate?.status === "active" && !readiness.hasError;
   const allSigned = plan.documents.length > 0 && pending.length === 0;
 
   async function sign(document: NfePlannedDocument) {
     const draft = document.draft;
     const xml = draft?.latest_xml;
-    if (!canSign || !certificate || !draft || !xml || draft.signed_xml || busyId) return;
+    if (!canSign || !certificate || !draft || !xml || draft.signed_xml || reserved[xml.id] || busyId) return;
     setBusyId(document.id);
     setErrors((current) => ({ ...current, [document.id]: "" }));
     try {
@@ -62,7 +67,7 @@ export function NfeChildSignPanel({
   }
 
   async function signAll() {
-    if (!canSign || !certificate || busyId || !pending.length) return;
+    if (!canSign || !certificate || busyId || hasInvites || !pending.length) return;
     if (!window.confirm("Assinar as NF-e filhas com o A1 ativo? Após a assinatura os rascunhos não poderão mais ser editados.")) return;
     setBusyId("all");
     const failures: Record<string, string> = {};
@@ -90,9 +95,9 @@ export function NfeChildSignPanel({
         title="Assinatura e prévia da DANFE"
         summary={`${plan.progress.signed_count ?? 0} de ${plan.documents.length} NF-e assinada(s)`}
         actions={pending.length ? (
-          <button type="button" className="button button-primary" disabled={!canSign || Boolean(busyId)} onClick={signAll}>
+          <button type="button" className="button button-primary" disabled={!canSign || hasInvites || Boolean(busyId)} onClick={signAll}>
             {busyId === "all" ? <LoaderCircle className="animate-spin" size={16} /> : <FileSignature size={16} />}
-            {busyId === "all" ? "Assinando..." : "Assinar todas"}
+            {busyId === "all" ? "Assinando..." : "Assinar todas com A1 cadastrado"}
           </button>
         ) : null}
       />
@@ -105,6 +110,7 @@ export function NfeChildSignPanel({
           </div>
         </div>
 
+        {hasInvites && <p className="text-sm text-muted-foreground">Para assinar em lote, aguarde a assinatura dos clientes ou revogue os convites pendentes.</p>}
         {!allXmlsReady ? <p className="text-sm text-amber-800 dark:text-amber-300">Gere e valide todos os XMLs na etapa 7 antes de assinar.</p> : null}
         {!canAdminSign && !allSigned ? <p className="text-sm text-amber-800 dark:text-amber-300">Somente administradores podem assinar as NF-e.</p> : null}
         {!certificate && !readiness.loading && !allSigned ? (
@@ -125,12 +131,13 @@ export function NfeChildSignPanel({
         {plan.documents.map((document) => {
           const draft = document.draft;
           const signed = draft?.signed_xml;
+          const invited = reserved[draft?.latest_xml?.id ?? ""];
           return (
             <article key={document.id} className="rounded-2xl border border-border p-5">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div>
-                  <p className="font-semibold">NF-e filha {document.ordinal} · {supplierName(document)}</p>
-                  <p className="mt-1 text-sm text-muted-foreground">{signed ? `Assinado · XML versão ${signed.version_number}` : "Aguardando assinatura"}</p>
+                  <p className="font-semibold">{draft?.number ? `NF-e nº ${draft.number} · Série ${draft.series}` : `NF-e filha ${document.ordinal}`} · {supplierName(document)}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{signed ? `Assinado · XML versão ${signed.version_number}` : invited ? "Aguardando o cliente" : "Aguardando assinatura"}</p>
                 </div>
                 {draft && signed ? (
                   <div className="flex flex-wrap gap-2">
@@ -138,16 +145,17 @@ export function NfeChildSignPanel({
                     <a className="button button-secondary" href={danfePreviewUrl(draft.id, signed.id)}><Download size={16} /> Prévia PDF</a>
                   </div>
                 ) : (
-                  <button type="button" className="button button-secondary" disabled={!canSign || Boolean(busyId) || !draft?.latest_xml} onClick={() => {
+                  <button type="button" className="button button-secondary" disabled={!canSign || Boolean(busyId) || invited || !draft?.latest_xml} onClick={() => {
                     if (window.confirm(`Assinar a NF-e filha ${document.ordinal}? O rascunho não poderá mais ser editado.`)) void sign(document);
                   }}>
                     {busyId === document.id ? <LoaderCircle className="animate-spin" size={16} /> : <FileSignature size={16} />}
-                    {busyId === document.id ? "Assinando..." : "Assinar esta NF-e"}
+                    {busyId === document.id ? "Assinando..." : "Assinar com A1 cadastrado"}
                   </button>
                 )}
               </div>
               {canAdminSign && allXmlsReady && draft?.latest_xml && !signed && (
                 <NfeSignLink key={draft.latest_xml.id} draftId={draft.id} xmlId={draft.latest_xml.id}
+                  disabled={Boolean(busyId)} onReserved={trackInvite}
                   onSigned={async () => { await Promise.all([onPlanRefresh(), onWorkflowChange()]); }} />
               )}
               {errors[document.id] ? <p className="mt-3 text-sm text-destructive" role="alert">{errors[document.id]}</p> : null}
